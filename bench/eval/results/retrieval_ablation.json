@@ -1,0 +1,756 @@
+{
+  "embedder_load_ms": 3452,
+  "papers": [
+    {
+      "paper_id": "1706.03762",
+      "ast_sections": 27,
+      "ast_chunks": 51,
+      "prose_chunks": 44,
+      "table_chunks": 4,
+      "figure_chunks": 3,
+      "flat_sections": 22,
+      "recursive_chunks": 50,
+      "ast_chunk_ms": 41,
+      "ast_embed_ms": 9536,
+      "vec_256d_kb": 51,
+      "vec_768d_kb": 153
+    },
+    {
+      "paper_id": "1512.03385",
+      "ast_sections": 10,
+      "ast_chunks": 42,
+      "prose_chunks": 32,
+      "table_chunks": 5,
+      "figure_chunks": 5,
+      "flat_sections": 9,
+      "recursive_chunks": 92,
+      "ast_chunk_ms": 55,
+      "ast_embed_ms": 10051,
+      "vec_256d_kb": 42,
+      "vec_768d_kb": 126
+    },
+    {
+      "paper_id": "1810.04805",
+      "ast_sections": 15,
+      "ast_chunks": 46,
+      "prose_chunks": 37,
+      "table_chunks": 7,
+      "figure_chunks": 2,
+      "flat_sections": 14,
+      "recursive_chunks": 77,
+      "ast_chunk_ms": 37,
+      "ast_embed_ms": 10647,
+      "vec_256d_kb": 46,
+      "vec_768d_kb": 138
+    },
+    {
+      "paper_id": "2106.09685",
+      "ast_sections": 36,
+      "ast_chunks": 102,
+      "prose_chunks": 77,
+      "table_chunks": 18,
+      "figure_chunks": 7,
+      "flat_sections": 18,
+      "recursive_chunks": 118,
+      "ast_chunk_ms": 48,
+      "ast_embed_ms": 25078,
+      "vec_256d_kb": 102,
+      "vec_768d_kb": 306
+    },
+    {
+      "paper_id": "1412.6980",
+      "ast_sections": 18,
+      "ast_chunks": 48,
+      "prose_chunks": 45,
+      "table_chunks": 0,
+      "figure_chunks": 3,
+      "flat_sections": 17,
+      "recursive_chunks": 47,
+      "ast_chunk_ms": 44,
+      "ast_embed_ms": 13165,
+      "vec_256d_kb": 48,
+      "vec_768d_kb": 144
+    },
+    {
+      "paper_id": "2305.09617",
+      "ast_sections": 44,
+      "ast_chunks": 95,
+      "prose_chunks": 95,
+      "table_chunks": 0,
+      "figure_chunks": 0,
+      "flat_sections": 28,
+      "recursive_chunks": 118,
+      "ast_chunk_ms": 91,
+      "ast_embed_ms": 24182,
+      "vec_256d_kb": 95,
+      "vec_768d_kb": 285
+    }
+  ],
+  "arms": {
+    "flat_section_dense768": {
+      "overall": {
+        "queries": 30,
+        "top1_recall": 0.5,
+        "context_recall": 0.5,
+        "mrr": 0.619,
+        "mean_search_ms": 0.87,
+        "mean_vector_kb": 54
+      },
+      "prose": {
+        "queries": 14,
+        "top1_recall": 0.571,
+        "context_recall": 0.571,
+        "mrr": 0.726,
+        "mean_search_ms": 1.3,
+        "mean_vector_kb": 54.2
+      },
+      "table": {
+        "queries": 10,
+        "top1_recall": 0.4,
+        "context_recall": 0.4,
+        "mrr": 0.474,
+        "mean_search_ms": 0.52,
+        "mean_vector_kb": 57
+      },
+      "figure": {
+        "queries": 6,
+        "top1_recall": 0.5,
+        "context_recall": 0.5,
+        "mrr": 0.611,
+        "mean_search_ms": 0.44,
+        "mean_vector_kb": 48.5
+      },
+      "misses": [
+        {
+          "id": "q01",
+          "paper_id": "1706.03762",
+          "category": "prose",
+          "question": "What BLEU score did the Transformer big model achieve on WMT 2014 English-to-French?",
+          "expected": "41.8"
+        },
+        {
+          "id": "q02",
+          "paper_id": "1706.03762",
+          "category": "table",
+          "question": "What is the complexity per layer of Self-Attention in Table 1?",
+          "expected": "O(n2"
+        },
+        {
+          "id": "q07",
+          "paper_id": "1512.03385",
+          "category": "prose",
+          "question": "What error rate did the ResNet ensemble achieve on the ImageNet test set?",
+          "expected": "3.57%"
+        },
+        {
+          "id": "q08",
+          "paper_id": "1512.03385",
+          "category": "table",
+          "question": "What single-model validation top-5 error rate did ResNet-152 achieve in Table 3?",
+          "expected": "5.71"
+        },
+        {
+          "id": "q09",
+          "paper_id": "1512.03385",
+          "category": "table",
+          "question": "What PASCAL VOC 2007+12 object detection mAP did Faster R-CNN with ResNet-101 achieve in Table 7?",
+          "expected": "73.2"
+        },
+        {
+          "id": "q10",
+          "paper_id": "1512.03385",
+          "category": "figure",
+          "question": "Which figure shows a residual learning building block with shortcut connection?",
+          "expected": "assets\/p2_fig1.png"
+        },
+        {
+          "id": "q15",
+          "paper_id": "1810.04805",
+          "category": "figure",
+          "question": "Which figure illustrates differences in pre-training model architectures between BERT, OpenAI GPT, and ELMo?",
+          "expected": "assets\/p13_fig1.png"
+        },
+        {
+          "id": "q17",
+          "paper_id": "2106.09685",
+          "category": "prose",
+          "question": "On GPT-3 175B, what rank r corresponds to adapting one type of attention weights vs two types?",
+          "expected": "r = 8"
+        },
+        {
+          "id": "q18",
+          "paper_id": "2106.09685",
+          "category": "table",
+          "question": "In Table 3 on the E2E NLG Challenge, what BLEU score did GPT-2 M (LoRA) achieve?",
+          "expected": "70.4"
+        },
+        {
+          "id": "q19",
+          "paper_id": "2106.09685",
+          "category": "table",
+          "question": "In Table 4 on GPT-3 175B, how many trainable parameters did GPT-3 BitFit have?",
+          "expected": "14.2M"
+        },
+        {
+          "id": "q20",
+          "paper_id": "2106.09685",
+          "category": "figure",
+          "question": "Which figure plots GPT-3 175B validation accuracy vs number of trainable parameters on WikiSQL and MNLI?",
+          "expected": "assets\/p8_fig1.png"
+        },
+        {
+          "id": "q23",
+          "paper_id": "1412.6980",
+          "category": "prose",
+          "question": "Which two popular optimization methods does Adam combine the advantages of?",
+          "expected": "RMSProp"
+        },
+        {
+          "id": "q27",
+          "paper_id": "2305.09617",
+          "category": "prose",
+          "question": "What score did the original Med-PaLM model achieve on MedQA USMLE questions?",
+          "expected": "67.2%"
+        },
+        {
+          "id": "q28",
+          "paper_id": "2305.09617",
+          "category": "prose",
+          "question": "Besides MedQA and MedMCQA, which biomedical QA dataset from PubMed was evaluated in MultiMedQA?",
+          "expected": "PubMedQA"
+        },
+        {
+          "id": "q30",
+          "paper_id": "2305.09617",
+          "category": "table",
+          "question": "What score did Med-PaLM 2 achieve on MMLU College medicine?",
+          "expected": "88.9"
+        }
+      ]
+    },
+    "recursive_bm25": {
+      "overall": {
+        "queries": 30,
+        "top1_recall": 0.667,
+        "context_recall": 0.867,
+        "mrr": 0.773,
+        "mean_search_ms": 4.08,
+        "mean_vector_kb": 0
+      },
+      "prose": {
+        "queries": 14,
+        "top1_recall": 0.714,
+        "context_recall": 0.929,
+        "mrr": 0.821,
+        "mean_search_ms": 4.29,
+        "mean_vector_kb": 0
+      },
+      "table": {
+        "queries": 10,
+        "top1_recall": 0.4,
+        "context_recall": 0.7,
+        "mrr": 0.57,
+        "mean_search_ms": 4.29,
+        "mean_vector_kb": 0
+      },
+      "figure": {
+        "queries": 6,
+        "top1_recall": 1,
+        "context_recall": 1,
+        "mrr": 1,
+        "mean_search_ms": 3.2,
+        "mean_vector_kb": 0
+      },
+      "misses": [
+        {
+          "id": "q03",
+          "paper_id": "1706.03762",
+          "category": "table",
+          "question": "What did Table 3 show for model variations on newstest2013 BLEU?",
+          "expected": "25.8"
+        },
+        {
+          "id": "q07",
+          "paper_id": "1512.03385",
+          "category": "prose",
+          "question": "What error rate did the ResNet ensemble achieve on the ImageNet test set?",
+          "expected": "3.57%"
+        },
+        {
+          "id": "q09",
+          "paper_id": "1512.03385",
+          "category": "table",
+          "question": "What PASCAL VOC 2007+12 object detection mAP did Faster R-CNN with ResNet-101 achieve in Table 7?",
+          "expected": "73.2"
+        },
+        {
+          "id": "q18",
+          "paper_id": "2106.09685",
+          "category": "table",
+          "question": "In Table 3 on the E2E NLG Challenge, what BLEU score did GPT-2 M (LoRA) achieve?",
+          "expected": "70.4"
+        }
+      ]
+    },
+    "recursive_dense256": {
+      "overall": {
+        "queries": 30,
+        "top1_recall": 0.533,
+        "context_recall": 0.733,
+        "mrr": 0.662,
+        "mean_search_ms": 1.72,
+        "mean_vector_kb": 83.7
+      },
+      "prose": {
+        "queries": 14,
+        "top1_recall": 0.643,
+        "context_recall": 0.857,
+        "mrr": 0.766,
+        "mean_search_ms": 1.89,
+        "mean_vector_kb": 85.4
+      },
+      "table": {
+        "queries": 10,
+        "top1_recall": 0.3,
+        "context_recall": 0.5,
+        "mrr": 0.446,
+        "mean_search_ms": 1.67,
+        "mean_vector_kb": 88.3
+      },
+      "figure": {
+        "queries": 6,
+        "top1_recall": 0.667,
+        "context_recall": 0.833,
+        "mrr": 0.778,
+        "mean_search_ms": 1.41,
+        "mean_vector_kb": 71.8
+      },
+      "misses": [
+        {
+          "id": "q02",
+          "paper_id": "1706.03762",
+          "category": "table",
+          "question": "What is the complexity per layer of Self-Attention in Table 1?",
+          "expected": "O(n2"
+        },
+        {
+          "id": "q09",
+          "paper_id": "1512.03385",
+          "category": "table",
+          "question": "What PASCAL VOC 2007+12 object detection mAP did Faster R-CNN with ResNet-101 achieve in Table 7?",
+          "expected": "73.2"
+        },
+        {
+          "id": "q17",
+          "paper_id": "2106.09685",
+          "category": "prose",
+          "question": "On GPT-3 175B, what rank r corresponds to adapting one type of attention weights vs two types?",
+          "expected": "r = 8"
+        },
+        {
+          "id": "q18",
+          "paper_id": "2106.09685",
+          "category": "table",
+          "question": "In Table 3 on the E2E NLG Challenge, what BLEU score did GPT-2 M (LoRA) achieve?",
+          "expected": "70.4"
+        },
+        {
+          "id": "q19",
+          "paper_id": "2106.09685",
+          "category": "table",
+          "question": "In Table 4 on GPT-3 175B, how many trainable parameters did GPT-3 BitFit have?",
+          "expected": "14.2M"
+        },
+        {
+          "id": "q20",
+          "paper_id": "2106.09685",
+          "category": "figure",
+          "question": "Which figure plots GPT-3 175B validation accuracy vs number of trainable parameters on WikiSQL and MNLI?",
+          "expected": "assets\/p8_fig1.png"
+        },
+        {
+          "id": "q27",
+          "paper_id": "2305.09617",
+          "category": "prose",
+          "question": "What score did the original Med-PaLM model achieve on MedQA USMLE questions?",
+          "expected": "67.2%"
+        },
+        {
+          "id": "q30",
+          "paper_id": "2305.09617",
+          "category": "table",
+          "question": "What score did Med-PaLM 2 achieve on MMLU College medicine?",
+          "expected": "88.9"
+        }
+      ]
+    },
+    "ast_bm25": {
+      "overall": {
+        "queries": 30,
+        "top1_recall": 0.767,
+        "context_recall": 0.767,
+        "mrr": 0.844,
+        "mean_search_ms": 1.99,
+        "mean_vector_kb": 0
+      },
+      "prose": {
+        "queries": 14,
+        "top1_recall": 0.786,
+        "context_recall": 0.929,
+        "mrr": 0.881,
+        "mean_search_ms": 2.26,
+        "mean_vector_kb": 0
+      },
+      "table": {
+        "queries": 10,
+        "top1_recall": 0.7,
+        "context_recall": 0.5,
+        "mrr": 0.8,
+        "mean_search_ms": 1.94,
+        "mean_vector_kb": 0
+      },
+      "figure": {
+        "queries": 6,
+        "top1_recall": 0.833,
+        "context_recall": 0.833,
+        "mrr": 0.833,
+        "mean_search_ms": 1.41,
+        "mean_vector_kb": 0
+      },
+      "misses": [
+        {
+          "id": "q07",
+          "paper_id": "1512.03385",
+          "category": "prose",
+          "question": "What error rate did the ResNet ensemble achieve on the ImageNet test set?",
+          "expected": "3.57%"
+        },
+        {
+          "id": "q08",
+          "paper_id": "1512.03385",
+          "category": "table",
+          "question": "What single-model validation top-5 error rate did ResNet-152 achieve in Table 3?",
+          "expected": "5.71"
+        },
+        {
+          "id": "q09",
+          "paper_id": "1512.03385",
+          "category": "table",
+          "question": "What PASCAL VOC 2007+12 object detection mAP did Faster R-CNN with ResNet-101 achieve in Table 7?",
+          "expected": "73.2"
+        },
+        {
+          "id": "q15",
+          "paper_id": "1810.04805",
+          "category": "figure",
+          "question": "Which figure illustrates differences in pre-training model architectures between BERT, OpenAI GPT, and ELMo?",
+          "expected": "assets\/p13_fig1.png"
+        },
+        {
+          "id": "q18",
+          "paper_id": "2106.09685",
+          "category": "table",
+          "question": "In Table 3 on the E2E NLG Challenge, what BLEU score did GPT-2 M (LoRA) achieve?",
+          "expected": "70.4"
+        },
+        {
+          "id": "q29",
+          "paper_id": "2305.09617",
+          "category": "table",
+          "question": "What MedQA score did GPT-4 5-shot achieve compared to Med-PaLM 2's 86.5?",
+          "expected": "85.4"
+        },
+        {
+          "id": "q30",
+          "paper_id": "2305.09617",
+          "category": "table",
+          "question": "What score did Med-PaLM 2 achieve on MMLU College medicine?",
+          "expected": "88.9"
+        }
+      ]
+    },
+    "ast_dense768": {
+      "overall": {
+        "queries": 30,
+        "top1_recall": 0.633,
+        "context_recall": 0.7,
+        "mrr": 0.748,
+        "mean_search_ms": 2.11,
+        "mean_vector_kb": 192
+      },
+      "prose": {
+        "queries": 14,
+        "top1_recall": 0.5,
+        "context_recall": 0.857,
+        "mrr": 0.702,
+        "mean_search_ms": 2.36,
+        "mean_vector_kb": 194.1
+      },
+      "table": {
+        "queries": 10,
+        "top1_recall": 0.7,
+        "context_recall": 0.4,
+        "mrr": 0.763,
+        "mean_search_ms": 1.92,
+        "mean_vector_kb": 203.1
+      },
+      "figure": {
+        "queries": 6,
+        "top1_recall": 0.833,
+        "context_recall": 0.833,
+        "mrr": 0.833,
+        "mean_search_ms": 1.84,
+        "mean_vector_kb": 168.5
+      },
+      "misses": [
+        {
+          "id": "q07",
+          "paper_id": "1512.03385",
+          "category": "prose",
+          "question": "What error rate did the ResNet ensemble achieve on the ImageNet test set?",
+          "expected": "3.57%"
+        },
+        {
+          "id": "q08",
+          "paper_id": "1512.03385",
+          "category": "table",
+          "question": "What single-model validation top-5 error rate did ResNet-152 achieve in Table 3?",
+          "expected": "5.71"
+        },
+        {
+          "id": "q09",
+          "paper_id": "1512.03385",
+          "category": "table",
+          "question": "What PASCAL VOC 2007+12 object detection mAP did Faster R-CNN with ResNet-101 achieve in Table 7?",
+          "expected": "73.2"
+        },
+        {
+          "id": "q15",
+          "paper_id": "1810.04805",
+          "category": "figure",
+          "question": "Which figure illustrates differences in pre-training model architectures between BERT, OpenAI GPT, and ELMo?",
+          "expected": "assets\/p13_fig1.png"
+        },
+        {
+          "id": "q17",
+          "paper_id": "2106.09685",
+          "category": "prose",
+          "question": "On GPT-3 175B, what rank r corresponds to adapting one type of attention weights vs two types?",
+          "expected": "r = 8"
+        },
+        {
+          "id": "q18",
+          "paper_id": "2106.09685",
+          "category": "table",
+          "question": "In Table 3 on the E2E NLG Challenge, what BLEU score did GPT-2 M (LoRA) achieve?",
+          "expected": "70.4"
+        },
+        {
+          "id": "q19",
+          "paper_id": "2106.09685",
+          "category": "table",
+          "question": "In Table 4 on GPT-3 175B, how many trainable parameters did GPT-3 BitFit have?",
+          "expected": "14.2M"
+        },
+        {
+          "id": "q29",
+          "paper_id": "2305.09617",
+          "category": "table",
+          "question": "What MedQA score did GPT-4 5-shot achieve compared to Med-PaLM 2's 86.5?",
+          "expected": "85.4"
+        },
+        {
+          "id": "q30",
+          "paper_id": "2305.09617",
+          "category": "table",
+          "question": "What score did Med-PaLM 2 achieve on MMLU College medicine?",
+          "expected": "88.9"
+        }
+      ]
+    },
+    "ast_dense256": {
+      "overall": {
+        "queries": 30,
+        "top1_recall": 0.567,
+        "context_recall": 0.7,
+        "mrr": 0.706,
+        "mean_search_ms": 1.72,
+        "mean_vector_kb": 64
+      },
+      "prose": {
+        "queries": 14,
+        "top1_recall": 0.429,
+        "context_recall": 0.857,
+        "mrr": 0.644,
+        "mean_search_ms": 1.68,
+        "mean_vector_kb": 64.7
+      },
+      "table": {
+        "queries": 10,
+        "top1_recall": 0.6,
+        "context_recall": 0.4,
+        "mrr": 0.717,
+        "mean_search_ms": 1.79,
+        "mean_vector_kb": 67.7
+      },
+      "figure": {
+        "queries": 6,
+        "top1_recall": 0.833,
+        "context_recall": 0.833,
+        "mrr": 0.833,
+        "mean_search_ms": 1.68,
+        "mean_vector_kb": 56.2
+      },
+      "misses": [
+        {
+          "id": "q07",
+          "paper_id": "1512.03385",
+          "category": "prose",
+          "question": "What error rate did the ResNet ensemble achieve on the ImageNet test set?",
+          "expected": "3.57%"
+        },
+        {
+          "id": "q08",
+          "paper_id": "1512.03385",
+          "category": "table",
+          "question": "What single-model validation top-5 error rate did ResNet-152 achieve in Table 3?",
+          "expected": "5.71"
+        },
+        {
+          "id": "q09",
+          "paper_id": "1512.03385",
+          "category": "table",
+          "question": "What PASCAL VOC 2007+12 object detection mAP did Faster R-CNN with ResNet-101 achieve in Table 7?",
+          "expected": "73.2"
+        },
+        {
+          "id": "q15",
+          "paper_id": "1810.04805",
+          "category": "figure",
+          "question": "Which figure illustrates differences in pre-training model architectures between BERT, OpenAI GPT, and ELMo?",
+          "expected": "assets\/p13_fig1.png"
+        },
+        {
+          "id": "q18",
+          "paper_id": "2106.09685",
+          "category": "table",
+          "question": "In Table 3 on the E2E NLG Challenge, what BLEU score did GPT-2 M (LoRA) achieve?",
+          "expected": "70.4"
+        },
+        {
+          "id": "q19",
+          "paper_id": "2106.09685",
+          "category": "table",
+          "question": "In Table 4 on GPT-3 175B, how many trainable parameters did GPT-3 BitFit have?",
+          "expected": "14.2M"
+        },
+        {
+          "id": "q27",
+          "paper_id": "2305.09617",
+          "category": "prose",
+          "question": "What score did the original Med-PaLM model achieve on MedQA USMLE questions?",
+          "expected": "67.2%"
+        },
+        {
+          "id": "q29",
+          "paper_id": "2305.09617",
+          "category": "table",
+          "question": "What MedQA score did GPT-4 5-shot achieve compared to Med-PaLM 2's 86.5?",
+          "expected": "85.4"
+        },
+        {
+          "id": "q30",
+          "paper_id": "2305.09617",
+          "category": "table",
+          "question": "What score did Med-PaLM 2 achieve on MMLU College medicine?",
+          "expected": "88.9"
+        }
+      ]
+    },
+    "ast_hybrid_256": {
+      "overall": {
+        "queries": 30,
+        "top1_recall": 0.667,
+        "context_recall": 0.767,
+        "mrr": 0.792,
+        "mean_search_ms": 2.09,
+        "mean_vector_kb": 64
+      },
+      "prose": {
+        "queries": 14,
+        "top1_recall": 0.5,
+        "context_recall": 0.929,
+        "mrr": 0.732,
+        "mean_search_ms": 2.25,
+        "mean_vector_kb": 64.7
+      },
+      "table": {
+        "queries": 10,
+        "top1_recall": 0.8,
+        "context_recall": 0.5,
+        "mrr": 0.85,
+        "mean_search_ms": 2.25,
+        "mean_vector_kb": 67.7
+      },
+      "figure": {
+        "queries": 6,
+        "top1_recall": 0.833,
+        "context_recall": 0.833,
+        "mrr": 0.833,
+        "mean_search_ms": 1.47,
+        "mean_vector_kb": 56.2
+      },
+      "misses": [
+        {
+          "id": "q07",
+          "paper_id": "1512.03385",
+          "category": "prose",
+          "question": "What error rate did the ResNet ensemble achieve on the ImageNet test set?",
+          "expected": "3.57%"
+        },
+        {
+          "id": "q08",
+          "paper_id": "1512.03385",
+          "category": "table",
+          "question": "What single-model validation top-5 error rate did ResNet-152 achieve in Table 3?",
+          "expected": "5.71"
+        },
+        {
+          "id": "q09",
+          "paper_id": "1512.03385",
+          "category": "table",
+          "question": "What PASCAL VOC 2007+12 object detection mAP did Faster R-CNN with ResNet-101 achieve in Table 7?",
+          "expected": "73.2"
+        },
+        {
+          "id": "q15",
+          "paper_id": "1810.04805",
+          "category": "figure",
+          "question": "Which figure illustrates differences in pre-training model architectures between BERT, OpenAI GPT, and ELMo?",
+          "expected": "assets\/p13_fig1.png"
+        },
+        {
+          "id": "q18",
+          "paper_id": "2106.09685",
+          "category": "table",
+          "question": "In Table 3 on the E2E NLG Challenge, what BLEU score did GPT-2 M (LoRA) achieve?",
+          "expected": "70.4"
+        },
+        {
+          "id": "q29",
+          "paper_id": "2305.09617",
+          "category": "table",
+          "question": "What MedQA score did GPT-4 5-shot achieve compared to Med-PaLM 2's 86.5?",
+          "expected": "85.4"
+        },
+        {
+          "id": "q30",
+          "paper_id": "2305.09617",
+          "category": "table",
+          "question": "What score did Med-PaLM 2 achieve on MMLU College medicine?",
+          "expected": "88.9"
+        }
+      ]
+    }
+  }
+}

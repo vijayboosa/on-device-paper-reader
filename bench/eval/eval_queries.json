@@ -1,0 +1,231 @@
+{
+  "factual_queries": [
+    {
+      "id": "q01",
+      "paper_id": "1706.03762",
+      "category": "prose",
+      "question": "What BLEU score did the Transformer big model achieve on WMT 2014 English-to-French?",
+      "expected": "41.8"
+    },
+    {
+      "id": "q02",
+      "paper_id": "1706.03762",
+      "category": "table",
+      "question": "What is the complexity per layer of Self-Attention in Table 1?",
+      "expected": "O(n2"
+    },
+    {
+      "id": "q03",
+      "paper_id": "1706.03762",
+      "category": "table",
+      "question": "What did Table 3 show for model variations on newstest2013 BLEU?",
+      "expected": "25.8"
+    },
+    {
+      "id": "q04",
+      "paper_id": "1706.03762",
+      "category": "table",
+      "question": "What WSJ 23 F1 score did the semi-supervised Transformer achieve in Table 4?",
+      "expected": "92.7"
+    },
+    {
+      "id": "q05",
+      "paper_id": "1706.03762",
+      "category": "figure",
+      "question": "What does Figure 1 show about the Transformer model architecture?",
+      "expected": "assets/p3_fig1.png"
+    },
+    {
+      "id": "q06",
+      "paper_id": "1512.03385",
+      "category": "prose",
+      "question": "How many layers deep is the deepest ResNet evaluated on the ImageNet dataset?",
+      "expected": "152"
+    },
+    {
+      "id": "q07",
+      "paper_id": "1512.03385",
+      "category": "prose",
+      "question": "What error rate did the ResNet ensemble achieve on the ImageNet test set?",
+      "expected": "3.57%"
+    },
+    {
+      "id": "q08",
+      "paper_id": "1512.03385",
+      "category": "table",
+      "question": "What single-model validation top-5 error rate did ResNet-152 achieve in Table 3?",
+      "expected": "5.71"
+    },
+    {
+      "id": "q09",
+      "paper_id": "1512.03385",
+      "category": "table",
+      "question": "What PASCAL VOC 2007+12 object detection mAP did Faster R-CNN with ResNet-101 achieve in Table 7?",
+      "expected": "73.2"
+    },
+    {
+      "id": "q10",
+      "paper_id": "1512.03385",
+      "category": "figure",
+      "question": "Which figure shows a residual learning building block with shortcut connection?",
+      "expected": "assets/p2_fig1.png"
+    },
+    {
+      "id": "q11",
+      "paper_id": "1810.04805",
+      "category": "prose",
+      "question": "What hidden size H and architecture dimensions does BERT-Base use?",
+      "expected": "768"
+    },
+    {
+      "id": "q12",
+      "paper_id": "1810.04805",
+      "category": "prose",
+      "question": "What token vocabulary size does BERT use for WordPiece embeddings?",
+      "expected": "30,000"
+    },
+    {
+      "id": "q13",
+      "paper_id": "1810.04805",
+      "category": "prose",
+      "question": "What SQuAD v1.1 question answering Test F1 score did BERT achieve?",
+      "expected": "93.2"
+    },
+    {
+      "id": "q14",
+      "paper_id": "1810.04805",
+      "category": "table",
+      "question": "In Table 6 ablation over BERT model size, what SST-2 Dev accuracy is reported for 3 layers and hidden size 768?",
+      "expected": "88.4"
+    },
+    {
+      "id": "q15",
+      "paper_id": "1810.04805",
+      "category": "figure",
+      "question": "Which figure illustrates differences in pre-training model architectures between BERT, OpenAI GPT, and ELMo?",
+      "expected": "assets/p13_fig1.png"
+    },
+    {
+      "id": "q16",
+      "paper_id": "2106.09685",
+      "category": "prose",
+      "question": "By how many times can LoRA reduce the number of trainable parameters compared to fine-tuning GPT-3 175B?",
+      "expected": "10,000"
+    },
+    {
+      "id": "q17",
+      "paper_id": "2106.09685",
+      "category": "prose",
+      "question": "On GPT-3 175B, what rank r corresponds to adapting one type of attention weights vs two types?",
+      "expected": "r = 8"
+    },
+    {
+      "id": "q18",
+      "paper_id": "2106.09685",
+      "category": "table",
+      "question": "In Table 3 on the E2E NLG Challenge, what BLEU score did GPT-2 M (LoRA) achieve?",
+      "expected": "70.4"
+    },
+    {
+      "id": "q19",
+      "paper_id": "2106.09685",
+      "category": "table",
+      "question": "In Table 4 on GPT-3 175B, how many trainable parameters did GPT-3 BitFit have?",
+      "expected": "14.2M"
+    },
+    {
+      "id": "q20",
+      "paper_id": "2106.09685",
+      "category": "figure",
+      "question": "Which figure plots GPT-3 175B validation accuracy vs number of trainable parameters on WikiSQL and MNLI?",
+      "expected": "assets/p8_fig1.png"
+    },
+    {
+      "id": "q21",
+      "paper_id": "1412.6980",
+      "category": "prose",
+      "question": "What default values for beta1 and beta2 are recommended for Adam on machine learning problems?",
+      "expected": "0.999"
+    },
+    {
+      "id": "q22",
+      "paper_id": "1412.6980",
+      "category": "prose",
+      "question": "What minibatch size was used for the MNIST logistic regression evaluation?",
+      "expected": "128"
+    },
+    {
+      "id": "q23",
+      "paper_id": "1412.6980",
+      "category": "prose",
+      "question": "Which two popular optimization methods does Adam combine the advantages of?",
+      "expected": "RMSProp"
+    },
+    {
+      "id": "q24",
+      "paper_id": "1412.6980",
+      "category": "figure",
+      "question": "Which figure shows logistic regression training negative log likelihood on MNIST and IMDB?",
+      "expected": "assets/p6_fig1.png"
+    },
+    {
+      "id": "q25",
+      "paper_id": "1412.6980",
+      "category": "figure",
+      "question": "Which figure shows convolutional neural networks training cost on CIFAR-10?",
+      "expected": "assets/p7_fig2.png"
+    },
+    {
+      "id": "q26",
+      "paper_id": "2305.09617",
+      "category": "prose",
+      "question": "What score did Med-PaLM 2 achieve on the MedQA dataset?",
+      "expected": "86.5%"
+    },
+    {
+      "id": "q27",
+      "paper_id": "2305.09617",
+      "category": "prose",
+      "question": "What score did the original Med-PaLM model achieve on MedQA USMLE questions?",
+      "expected": "67.2%"
+    },
+    {
+      "id": "q28",
+      "paper_id": "2305.09617",
+      "category": "prose",
+      "question": "Besides MedQA and MedMCQA, which biomedical QA dataset from PubMed was evaluated in MultiMedQA?",
+      "expected": "PubMedQA"
+    },
+    {
+      "id": "q29",
+      "paper_id": "2305.09617",
+      "category": "table",
+      "question": "What MedQA score did GPT-4 5-shot achieve compared to Med-PaLM 2's 86.5?",
+      "expected": "85.4"
+    },
+    {
+      "id": "q30",
+      "paper_id": "2305.09617",
+      "category": "table",
+      "question": "What score did Med-PaLM 2 achieve on MMLU College medicine?",
+      "expected": "88.9"
+    }
+  ],
+  "unanswerable_controls": [
+    {
+      "id": "u01",
+      "paper_id": "1706.03762",
+      "question": "What pre-training batch size did this paper use on the BookCorpus dataset?"
+    },
+    {
+      "id": "u02",
+      "paper_id": "1512.03385",
+      "question": "What BLEU score did ResNet-152 achieve on WMT 2014 English-to-German translation?"
+    },
+    {
+      "id": "u03",
+      "paper_id": "1412.6980",
+      "question": "What USMLE MedQA accuracy did the Adam optimizer achieve in clinical licensing exams?"
+    }
+  ]
+}

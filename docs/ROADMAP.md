@@ -25,15 +25,16 @@ Build and empirically evaluate an **offline-first, on-device Scientific Paper Re
   - Markdown-AST-backed whole-paper summarization (persisted to SQLite).
   - Clean 4-tab Material 3 UI: **Library**, **Chat** (with `[Section · Page N]` citation badges, `SelectionContainer`, & inline figure thumbnails), **Summary**, and **Document** (Markdown viewer + cropped figure gallery with one-tap *"Explain with Gemma"*).
   - Cross-flagship resilience: automatic `Backend.GPU()` → `Backend.CPU()` fallback on driver failure for both LLM and Embedding engines.
-- [ ] **Step 4 — Multi-Paper Evaluation & Ablation Suite (BITS Thesis Benchmarks):**
-  - 5–10 papers spanning arXiv LaTeX, Elsevier/IEEE/Springer, and PubMed Central.
-  - Table extraction ablation (`rules` vs. `TATR INT8 + PDF snap`).
-  - Retrieval ablation (flat section vs. recursive vs. Parent-Child Markdown; BM25 vs. Dense 768d/256d vs. Hybrid RRF).
-  - End-to-end Gemma 4 E2B factual accuracy & hallucination evaluation on Pixel 10.
-- [ ] **Step 5 — Targeted Edge-Case Hardening:**
-  - Scanned PDF OCR fallback (on-device ML Kit Text Recognition when `<200 chars/page`).
-  - Optional `PP-DocLayout-S` (4.8 MB ONNX) for uncaptioned borderless tables/charts.
-  - Same-parent/sibling section expansion for cross-section technical definitions.
+- [x] **Step 4 — Multi-Paper Evaluation & Ablation Suite (Completed on Pixel 10 — [BENCHMARKS.md](BENCHMARKS.md)):**
+  - Evaluated 6 diverse papers (`1706.03762`, `1512.03385`, `1810.04805`, `2106.09685`, `1412.6980`, `2305.09617`; `114` pages total) end-to-end on **Pixel 10**: `40.19 s` PDF→MD (`352 ms/page`, `39/39` tables via `TATR INT8`).
+  - Table structure ablation (10 LaTeX truth tables): `TATR INT8 + PDF snap` achieves `0.991` number recall, `0` invented digits, `0.300` vs `0.177` mean cell accuracy (`0.929` vs `0.018` on BERT Table 6).
+  - 7-arm retrieval ablation (30 queries): `ast_bm25` leads Top-1/MRR (`0.767` / `0.844`), `ast_hybrid_256` delivers `0.767` recall (`0.929` prose, `0.792` MRR, vs `0.500` legacy flat sections) with zero-loss Matryoshka 768d→256d compression (`64 KB` vs `192 KB`).
+  - End-to-end Gemma 4 E2B (`GPU`): `13/15` (`86.7%`) answer accuracy when context retrieved, **`3/3` (`100%`)** unanswerable refusal accuracy, `6.33 s` mean QA time, and `33.2 s` mean Quick Summary across all 6 papers (`0` `"Not stated."` lines).
+- [ ] **Step 5 — Targeted Edge-Case Hardening (Informed Directly by Step 4 Error Analysis):**
+  - Reserve secondary-hit budget in `HybridRetriever.retrieve()` so long primary sections do not truncate `topHits[1..3]`.
+  - Resume AST chunking when non-reference appendices/figures/tables follow `## References` (`1810.04805` p. 13, `1512.03385` pp. 10–12).
+  - Tighten `deduplicateOverlappingChars` x-origin tolerance so tight-kerning double letters (`rr`, `ss`, `ff`, `ll`) are never merged.
+  - Scanned-PDF ML Kit OCR fallback (`<200 chars/page`) + optional `PP-DocLayout-S` (`4.8 MB` ONNX) for borderless shaded tables (`2305.09617`) and side-by-side two-column tables (`1512.03385`).
 - [ ] **Step 6 — Optional Fine-Tuning Extension & Final Submission:**
   - LoRA fine-tuning on Gemma 4 E2B (`train/lora_e2b.py`, CUDA machine) + Base E2B vs. LoRA E2B (and E2B vs. E4B) comparison.
   - Export final `docs/BENCHMARKS.md` tables and demo visuals for the BITS Pilani report & viva.

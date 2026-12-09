@@ -86,14 +86,21 @@ Full 15-page conversion of *Attention Is All You Need* (`arXiv:1706.03762`, 4 ta
 | SQLite save / reload round-trip | **`64 ms` / `169 ms`** | Standard SQLite tables (no FTS5 dependency; Android + iOS) |
 | Live hybrid query (embed + BM25 + 256d + RRF + expand) | **`113 ms` + `9.5 ms`** | **9/10** exact factual recall on real 10-query suite (10/10 BM25 JVM); routes Figure 1 straight to `assets/p3_fig1.png` |
 
-### 3. Table Extraction Accuracy (`1706.03762`, 4 tables vs. LaTeX Ground Truth)
+### 3. Step 4 Multi-Paper Evaluation & Ablation Suite (Pixel 10, 6 Papers / 114 Pages)
+Evaluated `1706.03762`, `1512.03385`, `1810.04805`, `2106.09685`, `1412.6980`, and `2305.09617` end-to-end on Pixel 10 (see **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)**):
+- **PDF → Markdown (`114` pages):** `40.19 s` total (`352.5 ms/page`, `189–353 MB` PSS, `39/39` detected tables routed through `TATR INT8`).
+- **Table Extraction Ablation (`10` LaTeX truth tables):** `TATR INT8 + PDF snap` improves cell accuracy from `0.177` (`rules`) → `0.300` overall (`0.018` → **`0.929`** on BERT Table 6), `0.991` number recall, **`0` invented numbers**.
+- **7-Arm Retrieval Ablation (`30` queries):** `ast_hybrid_256` lifts context recall from `0.500` (`flat_section_dense768`) → **`0.767`** (`0.929` prose, `0.792` MRR) with zero-loss Matryoshka 768→256d truncation (`64 KB` vs `192 KB`/paper), while `ast_bm25` achieves `0.767` Top-1 / `0.844` MRR.
+- **Gemma 4 E2B Grounded Q&A & Quick Summary:** `13/15` (`86.7%`) answer accuracy conditioned on retrieved context, **`3/3` (`100%`)** unanswerable refusal accuracy, `6.33 s` mean QA latency, and `33.2 s` mean Quick Summary across all 6 papers (`0` `"Not stated."` lines).
+
+### 4. Table Extraction Accuracy (`1706.03762`, 4 tables vs. LaTeX Ground Truth)
 
 | Arm | Model Size | Speed / Table | `num_recall` | `num_invented` | Grids Produced |
 |---|---|---|---|---|---|
 | `rules` (geometric floor) | 0 MB | ~2 ms | `0.979` | **0** | Broken columns (`0/4` shapes, Table 2 `0.083` cell acc) |
 | **`tatr` (TATR v1.1 INT8 + PDF snap)** | **28.7 MB** | **102 ms** (Mac) / **232 ms** (Pixel 10) | **`0.997`** | **0** | `5×4`, `12×5` (spans), `21×13` (spans), `13×3` |
 
-### 4. Cross-Flagship Compatibility
+### 5. Cross-Flagship Compatibility
 The PDF → Markdown stack runs on **4-thread ARM64 XNNPACK CPU** (`onnxruntime-android`) and standard Android `PdfRenderer` (`minSdk 24`, `targetSdk 36`), avoiding SoC-specific NPU/GPU delegate fragmentation across **Pixel 9/10 (Tensor G4/G5)**, **Galaxy S24/S25/S26 & OnePlus/Xiaomi (Snapdragon 8 Gen 3 / 8 Elite)**, and **MediaTek Dimensity 9300/9400+** flagships while leaving full RAM available for Gemma 4 E2B.
 
 ---
@@ -111,12 +118,15 @@ The PDF → Markdown stack runs on **4-thread ARM64 XNNPACK CPU** (`onnxruntime-
 │   │   ├── SectionSplitter.kt / SectionRetriever.kt
 │   │   └── PdfExtractor.kt / PdfFigureExtractor.kt
 │   ├── src/test/                        # JVM unit tests (headings, XY-Cut++, TATR snap, publisher dedup)
-│   └── src/androidTest/                 # On-device flagship instrumentation benchmark
-├── bench/tables/                        # Reproducible Python table benchmark harness (LaTeX truth, rules, TATR)
+│   └── src/androidTest/                 # On-device Pixel 10 & multi-paper ablation test suite
+├── bench/
+│   ├── tables/                          # Reproducible Python table benchmark harness (LaTeX truth, rules, TATR)
+│   └── eval/                            # Multi-paper evaluation queries, table ablation script & result JSON/CSVs
 ├── scripts/
 │   └── capture_build_screenshots.sh     # Repeatable ADB screencap tool for BUILD_PROGRESS.md
 ├── train/                               # LoRA fine-tuning (Gemma 4 E2B) & evaluation scripts
 └── docs/
+    ├── BENCHMARKS.md                    # Step 4 multi-paper empirical benchmarks & ablation tables
     ├── BUILD_PROGRESS.md                # Chronological build progress journal & visual verification
     ├── screenshots/                     # Per-build Android UI captures (e.g., build-03-unified-reader/)
     ├── DECISIONS.md                     # Architecture Decision Log (ADR-001, ADR-002, ADR-003)
@@ -162,6 +172,7 @@ bench/.venv/bin/python -m unittest bench/tables/test_bench.py
 ---
 
 ## Architecture Documentation & Roadmap
+- **[docs/BENCHMARKS.md](docs/BENCHMARKS.md):** Full Step 4 multi-paper evaluation (6 papers, 114 pages), 7-arm retrieval ablation, table ablation, and Gemma 4 E2B Q&A/summary benchmarks on Pixel 10.
 - **[docs/BUILD_PROGRESS.md](docs/BUILD_PROGRESS.md):** Chronological build changelog with live Pixel 10 screenshots and UI proof per build stage.
 - **[docs/DECISIONS.md](docs/DECISIONS.md):** Complete Architecture Decision Log (ADR-001 through ADR-004) documenting every technology choice, rejected alternative, and measured benchmark.
 - **[docs/ROADMAP.md](docs/ROADMAP.md):** Completed milestones and upcoming multi-paper ablation & evaluation plan.
