@@ -188,4 +188,53 @@ class Pixel10HybridRagInstrumentedTest {
             embedEngine?.close()
         }
     }
+
+    @Test
+    fun sqliteLibraryCrudAndSummaryPersistenceOnPixel10() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "pixel10_library_test.db"
+        context.deleteDatabase(dbName)
+
+        val md = """
+            <!-- page: 1 -->
+
+            # Library Test Paper
+
+            ## Abstract
+
+            Testing persistent SQLite storage for offline papers.
+
+            <!-- page: 2 -->
+
+            ## 1 Results
+
+            | Model | Score |
+            | --- | --- |
+            | Alpha | 95.2 |
+        """.trimIndent()
+        val tree = MarkdownDocumentChunker().chunk(md, docId = "lib_doc_1")
+        val vecs = tree.chunks.map { FloatArray(Matryoshka.DEFAULT_DIM) { 1f } }
+        val index = HybridDocumentIndex(tree, vecs)
+
+        SqliteHybridStore(context, dbName).use { store ->
+            store.save(index, "/tmp/lib_doc_1")
+            val listed = store.listPapers()
+            assertEquals(1, listed.size)
+            assertEquals("Library Test Paper", listed.first().title)
+            assertEquals(2, listed.first().pageCount)
+            assertEquals(1, listed.first().tableCount)
+            assertTrue(listed.first().hasDenseVectors)
+            assertEquals(null, listed.first().summary)
+
+            store.updateSummary("lib_doc_1", "Paper summary\nProblem: Test.\nResult: 95.2.")
+            val reloaded = store.loadPaper("lib_doc_1")!!
+            assertTrue(reloaded.second.summary?.contains("95.2") == true)
+            assertEquals(tree.chunks.size, reloaded.first.tree.chunks.size)
+
+            val deletedDir = store.deletePaper("lib_doc_1")
+            assertEquals("/tmp/lib_doc_1", deletedDir)
+            assertTrue(store.listPapers().isEmpty())
+        }
+        context.deleteDatabase(dbName)
+    }
 }

@@ -1,194 +1,687 @@
 package com.bits.paper
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.bits.paper.rag.SavedPaperMeta
+import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ChatScreen(viewModel: ChatViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var input by rememberSaveable { mutableStateOf("") }
-    val scrollState = rememberScrollState()
-    val clipboard = LocalClipboardManager.current
-    val openPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) viewModel.summarizePdf(uri)
-    }
-    val openFigurePdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) viewModel.describeFigure(uri)
-    }
-    val openIndexPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) viewModel.indexPdf(uri)
-    }
-    val openConvertMdPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) viewModel.convertPdfToMarkdown(uri)
-    }
-
-    LaunchedEffect(state.reply) {
-        scrollState.scrollTo(scrollState.maxValue)
+    val context = LocalContext.current
+    val importPdfLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) viewModel.importPaper(uri)
     }
 
     Scaffold { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(innerPadding),
         ) {
-            Text(
-                text = modelStatus(state),
-                style = MaterialTheme.typography.titleMedium,
-            )
-
-            if (state.phase == ModelPhase.DOWNLOADING) {
-                val total = state.totalBytes
-                if (total != null && total > 0) {
-                    LinearProgressIndicator(
-                        progress = { state.downloadedBytes.toFloat() / total.toFloat() },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-                Text(
-                    text = buildString {
-                        append(String.format(Locale.US, "%,d bytes downloaded", state.downloadedBytes))
-                        if (total != null) {
-                            append(String.format(Locale.US, " of %,d", total))
+            // Top bar: Title, Gemma status, and Import PDF
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Paper Reader",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = modelStatus(state),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (state.phase == ModelPhase.ERROR) {
+                            OutlinedButton(onClick = viewModel::start) {
+                                Text("Retry")
+                            }
                         }
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                        Button(
+                            onClick = { importPdfLauncher.launch(arrayOf("application/pdf")) },
+                            enabled = !state.busy,
+                        ) {
+                            Text("Import PDF")
+                        }
+                    }
+                }
+
+                state.activePaper?.let { active ->
+                    Text(
+                        text = active.title,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                if (state.phase == ModelPhase.DOWNLOADING) {
+                    val total = state.totalBytes
+                    if (total != null && total > 0) {
+                        LinearProgressIndicator(
+                            progress = { state.downloadedBytes.toFloat() / total.toFloat() },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+
+                state.status?.let { status ->
+                    Text(
+                        text = status,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                }
+
+                state.error?.let { message ->
+                    Text(
+                        text = message,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
 
-            state.status?.let { status ->
-                Text(
-                    text = status,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+            PrimaryTabRow(selectedTabIndex = state.activeTab.ordinal) {
+                AppTab.entries.forEach { tab ->
+                    Tab(
+                        selected = state.activeTab == tab,
+                        onClick = { viewModel.selectTab(tab) },
+                        text = {
+                            Text(
+                                text = tab.label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    )
+                }
             }
 
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(scrollState),
+                    .fillMaxWidth(),
             ) {
-                Text(
-                    text = state.reply,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            }
+                when (state.activeTab) {
+                    AppTab.LIBRARY -> LibraryTab(
+                        papers = state.papers,
+                        activePaperId = state.activePaper?.docId,
+                        busy = state.busy,
+                        onImport = { importPdfLauncher.launch(arrayOf("application/pdf")) },
+                        onOpen = viewModel::openSavedPaper,
+                        onDelete = viewModel::deleteSavedPaper,
+                    )
 
-            state.error?.let { message ->
-                Text(
-                    text = message,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
+                    AppTab.CHAT -> ChatTab(
+                        state = state,
+                        onSend = viewModel::send,
+                        onCopy = { text -> copyToClipboard(context, "Reply", text) },
+                    )
 
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(state.inputHint) },
-                minLines = 3,
-                maxLines = 6,
-            )
+                    AppTab.SUMMARY -> SummaryTab(
+                        state = state,
+                        onSummarize = viewModel::summarizeActivePaper,
+                        onCopy = { copyToClipboard(context, "Paper Summary", state.summaryText) },
+                    )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (state.phase == ModelPhase.ERROR) {
-                    OutlinedButton(onClick = viewModel::start) {
-                        Text("Retry")
-                    }
+                    AppTab.DOCUMENT -> DocumentTab(
+                        state = state,
+                        onExplainFigure = viewModel::explainFigure,
+                        onCopyMarkdown = { copyToClipboard(context, "Document Markdown", state.activeMarkdown) },
+                    )
                 }
-                OutlinedButton(
-                    onClick = { clipboard.setText(AnnotatedString(state.reply)) },
-                    enabled = state.reply.isNotBlank(),
-                ) {
-                    Text("Copy")
-                }
-                OutlinedButton(
-                    onClick = { openPdf.launch(arrayOf("application/pdf")) },
-                    enabled = state.phase == ModelPhase.READY && !state.busy,
-                ) {
-                    Text("Open PDF")
-                }
-            }
-            OutlinedButton(
-                onClick = { openConvertMdPdf.launch(arrayOf("application/pdf")) },
-                enabled = !state.busy,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Convert PDF to Markdown")
-            }
-            OutlinedButton(
-                onClick = { openFigurePdf.launch(arrayOf("application/pdf")) },
-                enabled = state.phase == ModelPhase.READY && !state.busy,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Describe figure")
-            }
-            OutlinedButton(
-                onClick = { openIndexPdf.launch(arrayOf("application/pdf")) },
-                enabled = state.phase == ModelPhase.READY && !state.busy,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Index PDF")
-            }
-            Button(
-                onClick = {
-                    viewModel.send(input)
-                    input = ""
-                },
-                enabled = state.phase == ModelPhase.READY && !state.busy && input.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(if (state.busy) "Streaming..." else "Send")
             }
         }
     }
 }
 
+@Composable
+private fun LibraryTab(
+    papers: List<SavedPaperMeta>,
+    activePaperId: String?,
+    busy: Boolean,
+    onImport: () -> Unit,
+    onOpen: (String) -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            OutlinedButton(
+                onClick = onImport,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("+ Import PDF to Offline Library")
+            }
+        }
+
+        if (papers.isEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    ),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "No saved papers yet",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            text = "Import a scientific PDF once to convert it to structured Markdown, " +
+                                "extract tables & cropped figures, and index it in SQLite for instant offline Q&A.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
+        } else {
+            items(papers, key = { it.docId }) { paper ->
+                val isActive = paper.docId == activePaperId
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !busy) { onOpen(paper.docId) },
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isActive) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                    ),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = paper.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${paper.pageCount} pages · ${paper.sectionCount} sections · " +
+                                "${paper.tableCount} tables · ${paper.figureCount} figures",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                BadgeChip(if (paper.hasDenseVectors) "Hybrid BM25+256d" else "BM25")
+                                if (!paper.summary.isNullOrBlank()) {
+                                    BadgeChip("Summarized")
+                                }
+                            }
+                            Row {
+                                TextButton(
+                                    onClick = { onOpen(paper.docId) },
+                                    enabled = !busy,
+                                ) {
+                                    Text(if (isActive) "Active" else "Open")
+                                }
+                                TextButton(
+                                    onClick = { onDelete(paper.docId) },
+                                    enabled = !busy,
+                                ) {
+                                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatTab(
+    state: ChatUiState,
+    onSend: (String) -> Unit,
+    onCopy: (String) -> Unit,
+) {
+    var input by rememberSaveable { mutableStateOf("") }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(state.messages.size, state.messages.lastOrNull()?.text?.length) {
+        if (state.messages.isNotEmpty()) {
+            listState.scrollToItem(state.messages.lastIndex)
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SelectionContainer(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
+            if (state.messages.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (state.activePaper != null) {
+                            "Ask any question about \"${state.activePaper.title}\" — answers cite exact sections, pages, tables, and figures."
+                        } else {
+                            "Import or open a paper from Library, or paste a scientific abstract below."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(state.messages, key = { it.id }) { msg ->
+                        ChatBubble(msg = msg, onCopy = { onCopy(msg.text) })
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                modifier = Modifier.weight(1f),
+                placeholder = { Text(state.inputHint) },
+                minLines = 1,
+                maxLines = 4,
+            )
+            Button(
+                onClick = {
+                    onSend(input)
+                    input = ""
+                },
+                enabled = state.phase == ModelPhase.READY && !state.busy && input.isNotBlank(),
+            ) {
+                Text(if (state.busy) "..." else "Send")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatBubble(
+    msg: ChatMessage,
+    onCopy: () -> Unit,
+) {
+    val containerColor = if (msg.isUser) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (msg.isUser) "You" else "Gemma 4 E2B",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (!msg.isUser && msg.text.isNotBlank()) {
+                    Text(
+                        text = "Copy",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { onCopy() },
+                    )
+                }
+            }
+
+            msg.citation?.let { cite ->
+                BadgeChip(cite)
+            }
+
+            msg.figureFilePath?.let { path ->
+                FigureThumbnail(
+                    filePath = path,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(160.dp),
+                )
+            }
+
+            Text(
+                text = msg.text.ifBlank { if (msg.isUser) "" else "Thinking..." },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SummaryTab(
+    state: ChatUiState,
+    onSummarize: () -> Unit,
+    onCopy: () -> Unit,
+) {
+    val scrollState = rememberScrollState()
+    LaunchedEffect(state.summaryText.length) {
+        if (state.busy) scrollState.scrollTo(scrollState.maxValue)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                onClick = onSummarize,
+                enabled = state.activePaper != null && state.phase == ModelPhase.READY && !state.busy,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(if (state.summaryText.isBlank()) "Summarize Paper" else "Re-Summarize")
+            }
+            OutlinedButton(
+                onClick = onCopy,
+                enabled = state.summaryText.isNotBlank(),
+            ) {
+                Text("Copy")
+            }
+        }
+
+        HorizontalDivider()
+
+        SelectionContainer(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(scrollState),
+        ) {
+            Text(
+                text = when {
+                    state.summaryText.isNotBlank() -> state.summaryText
+                    state.activePaper == null -> "Import or open a paper from the Library tab first."
+                    else -> "Tap \"Summarize Paper\" to summarize each clean Markdown AST section and generate an offline paper summary."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DocumentTab(
+    state: ChatUiState,
+    onExplainFigure: (FigurePreview) -> Unit,
+    onCopyMarkdown: () -> Unit,
+) {
+    val scrollState = rememberScrollState()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (state.activeFigures.isNotEmpty()) {
+            Text(
+                text = "Extracted Figures (${state.activeFigures.size})",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(state.activeFigures, key = { it.filePath }) { fig ->
+                    Card(
+                        modifier = Modifier.width(220.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            FigureThumbnail(
+                                filePath = fig.filePath,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(110.dp),
+                            )
+                            Text(
+                                text = "Page ${fig.pageNumber} · ${fig.caption}",
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            OutlinedButton(
+                                onClick = { onExplainFigure(fig) },
+                                enabled = state.phase == ModelPhase.READY && !state.busy,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Explain with Gemma")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Converted Markdown",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            OutlinedButton(
+                onClick = onCopyMarkdown,
+                enabled = state.activeMarkdown.isNotBlank(),
+            ) {
+                Text("Copy Markdown")
+            }
+        }
+
+        HorizontalDivider()
+
+        SelectionContainer(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(scrollState),
+        ) {
+            Text(
+                text = state.activeMarkdown.ifBlank {
+                    "Import or open a paper from the Library tab to inspect its Markdown, tables, and page markers."
+                },
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FigureThumbnail(
+    filePath: String,
+    modifier: Modifier = Modifier,
+) {
+    val imageBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = filePath) {
+        value = withContext(Dispatchers.IO) {
+            val file = File(filePath)
+            if (!file.isFile) return@withContext null
+            BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
+        }
+    }
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        val bmp = imageBitmap
+        if (bmp != null) {
+            Image(
+                bitmap = bmp,
+                contentDescription = "Extracted figure",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(4.dp),
+            )
+        } else {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Loading figure...", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BadgeChip(text: String) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun copyToClipboard(context: Context, label: String, text: String) {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
+    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+}
+
 private fun modelStatus(state: ChatUiState): String = when (state.phase) {
-    ModelPhase.MISSING -> "Model: missing"
+    ModelPhase.MISSING -> "Gemma 4 E2B: missing"
     ModelPhase.DOWNLOADING -> buildString {
-        append("Model: downloading ")
+        append("Gemma 4 E2B: downloading ")
         append(formatBytes(state.downloadedBytes))
         state.totalBytes?.let { append(" of ").append(formatBytes(it)) }
     }
-    ModelPhase.LOADING -> "Model: loading"
-    ModelPhase.READY -> "Model: ready"
-    ModelPhase.ERROR -> "Model: error"
+    ModelPhase.LOADING -> "Gemma 4 E2B: loading..."
+    ModelPhase.READY -> "Gemma 4 E2B · ${state.backendLabel} ready"
+    ModelPhase.ERROR -> "Gemma 4 E2B: error"
 }
 
 private fun formatBytes(bytes: Long): String = when {

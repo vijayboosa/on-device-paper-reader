@@ -7,9 +7,24 @@ import android.database.sqlite.SQLiteOpenHelper
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+data class SavedPaperMeta(
+    val docId: String,
+    val title: String,
+    val pageCount: Int,
+    val sectionCount: Int,
+    val chunkCount: Int,
+    val tableCount: Int,
+    val figureCount: Int,
+    val hasDenseVectors: Boolean,
+    val outputDir: String,
+    val updatedAt: Long,
+    val summary: String?,
+)
+
 /**
- * Local SQLite persistence for the Structure-Aware Parent-Child Markdown tree and
- * Matryoshka 256-dim embeddings (schema identical to iOS SQLite/FTS5).
+ * Local SQLite persistence for the Structure-Aware Parent-Child Markdown tree,
+ * Matryoshka 256-dim embeddings, and cached paper summaries (standard SQLite tables,
+ * portable across Android API 24-37+ and iOS).
  */
 class SqliteHybridStore(context: Context, dbName: String = "paper_rag_index.db") :
     SQLiteOpenHelper(context.applicationContext, dbName, null, DB_VERSION) {
@@ -22,7 +37,8 @@ class SqliteHybridStore(context: Context, dbName: String = "paper_rag_index.db")
                 title TEXT NOT NULL,
                 page_count INTEGER NOT NULL,
                 output_dir TEXT NOT NULL,
-                updated_at INTEGER NOT NULL
+                updated_at INTEGER NOT NULL,
+                summary TEXT
             )
             """.trimIndent()
         )
@@ -67,18 +83,27 @@ class SqliteHybridStore(context: Context, dbName: String = "paper_rag_index.db")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("DROP TABLE IF EXISTS child_chunks")
-        db.execSQL("DROP TABLE IF EXISTS parent_sections")
-        db.execSQL("DROP TABLE IF EXISTS documents")
-        onCreate(db)
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE documents ADD COLUMN summary TEXT")
+        } else {
+            db.execSQL("DROP TABLE IF EXISTS child_chunks")
+            db.execSQL("DROP TABLE IF EXISTS parent_sections")
+            db.execSQL("DROP TABLE IF EXISTS documents")
+            onCreate(db)
+        }
     }
 
-    fun save(index: HybridDocumentIndex, outputDir: String) {
+    fun save(index: HybridDocumentIndex, outputDir: String, summary: String? = null) {
         val db = writableDatabase
         val tree = index.tree
         val embeddings = index.embeddings
         db.beginTransaction()
         try {
+            val resolvedSummary = summary ?: db.rawQuery(
+                "SELECT summary FROM documents WHERE doc_id = ?",
+                arrayOf(tree.docId),
+            ).use { c -> if (c.moveToFirst()) c.getString(0) else null }
+
             db.delete("child_chunks", "doc_id = ?", arrayOf(tree.docId))
             db.delete("parent_sections", "doc_id = ?", arrayOf(tree.docId))
             db.delete("documents", "doc_id = ?", arrayOf(tree.docId))
@@ -89,6 +114,7 @@ class SqliteHybridStore(context: Context, dbName: String = "paper_rag_index.db")
                 put("page_count", tree.pageCount)
                 put("output_dir", outputDir)
                 put("updated_at", System.currentTimeMillis())
+                if (resolvedSummary != null) put("summary", resolvedSummary) else putNull("summary")
             })
 
             tree.sections.forEachIndexed { ord, sec ->
@@ -129,6 +155,81 @@ class SqliteHybridStore(context: Context, dbName: String = "paper_rag_index.db")
         } finally {
             db.endTransaction()
         }
+    }
+
+    fun listPapers(): List<SavedPaperMeta> {
+        val db = readableDatabase
+        val out = mutableListOf<SavedPaperMeta>()
+        db.rawQuery(
+            """
+            SELECT d.doc_id,
+                   d.title,
+                   d.page_count,
+                   d.output_dir,
+                   d.updated_at,
+                   d.summary,
+                   (SELECT COUNT(*) FROM parent_sections s WHERE s.doc_id = d.doc_id),
+                   (SELECT COUNT(*) FROM child_chunks c WHERE c.doc_id = d.doc_id),
+                   (SELECT COUNT(*) FROM child_chunks c WHERE c.doc_id = d.doc_id AND c.kind = 'TABLE'),
+                   (SELECT COUNT(*) FROM child_chunks c WHERE c.doc_id = d.doc_id AND c.kind = 'FIGURE'),
+                   (SELECT COUNT(*) FROM child_chunks c WHERE c.doc_id = d.doc_id AND c.embedding IS NOT NULL)
+            FROM documents d
+            ORDER BY d.updated_at DESC
+            """.trimIndent(),
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                val chunkCount = c.getInt(7)
+                val embeddedCount = c.getInt(10)
+                out += SavedPaperMeta(
+                    docId = c.getString(0),
+                    title = c.getString(1),
+                    pageCount = c.getInt(2),
+                    sectionCount = c.getInt(6),
+                    chunkCount = chunkCount,
+                    tableCount = c.getInt(8),
+                    figureCount = c.getInt(9),
+                    hasDenseVectors = chunkCount > 0 && embeddedCount == chunkCount,
+                    outputDir = c.getString(3),
+                    updatedAt = c.getLong(4),
+                    summary = c.getString(5),
+                )
+            }
+        }
+        return out
+    }
+
+    fun loadPaper(docId: String): Pair<HybridDocumentIndex, SavedPaperMeta>? {
+        val loaded = load(docId) ?: return null
+        val meta = listPapers().firstOrNull { it.docId == docId } ?: return null
+        return loaded.first to meta
+    }
+
+    fun updateSummary(docId: String, summary: String) {
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("summary", summary)
+            put("updated_at", System.currentTimeMillis())
+        }
+        db.update("documents", values, "doc_id = ?", arrayOf(docId))
+    }
+
+    fun deletePaper(docId: String): String? {
+        val db = writableDatabase
+        var outputDir: String? = null
+        db.beginTransaction()
+        try {
+            db.rawQuery("SELECT output_dir FROM documents WHERE doc_id = ?", arrayOf(docId)).use { c ->
+                if (c.moveToFirst()) outputDir = c.getString(0)
+            }
+            db.delete("child_chunks", "doc_id = ?", arrayOf(docId))
+            db.delete("parent_sections", "doc_id = ?", arrayOf(docId))
+            db.delete("documents", "doc_id = ?", arrayOf(docId))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return outputDir
     }
 
     fun load(docId: String): Pair<HybridDocumentIndex, String>? {
@@ -210,7 +311,7 @@ class SqliteHybridStore(context: Context, dbName: String = "paper_rag_index.db")
     }
 
     companion object {
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
         private const val PATH_SEP = "\u001F"
 
         fun floatArrayToBytes(values: FloatArray): ByteArray {

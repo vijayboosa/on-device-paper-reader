@@ -93,3 +93,24 @@ Ran `Pixel10HybridRagInstrumentedTest` on **Google Pixel 10 (`frankel`, Android 
   1. **No `FTS5` in AOSP framework SQLite (`SQLITE_ERROR: no such module: fts5`):** Even on Android 17, AOSP SQLite omits `FTS5`. Removing the virtual table and computing Okapi BM25 in pure Kotlin (`<10 ms` per query) makes the SQLite persistence schema (`documents`, `parent_sections`, `child_chunks` + 256-dim `embedding BLOB`) 100% portable across Android API 24–37+ and iOS with zero native SQLite extensions.
   2. **`embeddinggemma-2-text-270m.litertlm` hard 1,024-token signature limit:** Dense HTML `<table>` markup (`Table 3` = `1,657` tokens) threw `INVALID_ARGUMENT: Input sequence length exceeds maximum supported signature length (1024)`. Fixed via `DocumentChunk.textForEmbedding(maxChars = 1800)` which strips verbose `<tr><td>` tags into compact pipe-separated text strictly for the embedder while keeping verbatim HTML intact in `rawText` for BM25 and Gemma 4 E2B.
 
+---
+
+## ADR-003: Unified Paper Library, Markdown-Backed Summarization & Cross-Flagship Fallback (Step 3)
+
+- **Date:** 2026-12-09
+- **Status:** Accepted, Implemented, and Verified on Pixel 10 (`frankel`, Android 17)
+
+### Problem
+After Steps 1 and 2, the app had separate prototype buttons (`Open PDF`, `Convert PDF to Markdown`, `Describe figure`, `Index PDF`), re-parsed PDFs on every session, ran whole-paper summarization over raw uncleaned `PdfExtractor` text rather than the clean Markdown AST, and had no GPU→CPU fallback for non-Pixel flagship drivers.
+
+### Decisions
+1. **Single Import-Once Pipeline + Persistent SQLite Library (`DB_VERSION = 2`):**
+   - Importing a PDF runs Step 1 (`PdfMarkdownPipeline`) + Step 2 (`MarkdownDocumentChunker` + 256-dim `EmbeddingGemma 2` when available, with graceful BM25-only fallback if offline) and stores metadata, parent sections, child chunks, 256-dim vectors, and cached summaries in `SqliteHybridStore`.
+   - Reopening a paper from the **Library** tab loads the full `HybridDocumentIndex`, `document.md`, figure PNG paths, and cached summary in `<200 ms` with zero re-parsing or re-embedding.
+2. **Summarize From the Clean Markdown AST (`tree.sections`):**
+   - Replaces raw `PdfExtractor` + regex `SectionSplitter` in the primary summarization flow with the deduplicated, ligature-normalized, reading-order-sorted Markdown AST sections (including exact TATR tables). Caches the generated summary in SQLite.
+3. **4-Tab Material 3 Reader UI (`Library`, `Chat`, `Summary`, `Document`):**
+   - Surfaces real cropped figure PNGs directly via `BitmapFactory` (zero third-party image-loader dependencies) with one-tap *"Explain with Gemma"* multimodal inspection, inline `[Section · Page N]` citations in Chat, and selectable text (`SelectionContainer`).
+4. **Cross-Flagship `Backend.GPU()` → `Backend.CPU()` Fallback:**
+   - Attempts `Backend.GPU()` first on both `Engine` and `EmbeddingEngine`; if `initialize()` fails on a device with an incompatible OpenCL driver, discards the uninitialized instance without calling `close()` (avoiding LiteRT-LM's double/failed-close throw) and transparently falls back to `Backend.CPU()`.
+

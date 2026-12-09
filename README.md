@@ -14,6 +14,10 @@ An offline-first Android application (BITS Pilani project) that converts scienti
   - Parses `document.md` directly into a lossless hierarchical tree (`Document > Section > Subsection > Atomic Blocks`) keeping every `<table>` and `![Figure](assets/...)` 100% atomic (never split mid-block) and prepending zero-cost `[Paper | Section | Page]` breadcrumbs.
   - Embeds child chunks (~250–350 tokens) with **EmbeddingGemma 2** (`embeddinggemma-2-text-270m.litertlm`, truncated via **Matryoshka 768 → 256 dims** = **51 KB** total for a 15-page paper) and fuses **Okapi BM25 + 256-dim Dense Cosine via Reciprocal Rank Fusion (`RRF, k=60`)**.
   - Expands winning child chunks in O(1) to their **Parent Section** + linked tables/figures, persists the index locally in standard SQLite (`documents`, `parent_sections`, `child_chunks` + 256-dim BLOBs — portable across Android API 24–37+ and iOS), and automatically attaches cropped figure PNGs into **Gemma 4 E2B** multimodal Q&A when a figure is retrieved.
+- **Unified 4-Tab Offline Reader UI & Persistent Paper Library**
+  - **One-Click `Import PDF`:** Converts PDF → Markdown, chunks AST, embeds with `EmbeddingGemma 2`, and persists everything in SQLite (`DB_VERSION = 2`) for `<200 ms` reload across app restarts.
+  - **4 Tabs:** **Library** (manage saved papers + summary status), **Chat** (grounded Q&A with `[Section · Page N]` citation badges, selectable text, & inline figure thumbnails), **Summary** (section-by-section & whole-paper synthesis from the clean Markdown AST), and **Document** (monospace Markdown viewer + cropped figure gallery with one-tap *"Explain with Gemma"*).
+  - **Cross-Flagship Resilience:** Automatic `Backend.GPU()` → `Backend.CPU()` fallback for both Gemma 4 E2B and EmbeddingGemma 2 if a flagship GPU driver rejects initialization.
 - **On-Device LLM & Multimodal Reasoning (`LiteRT-LM`)**
   - Runs **Gemma 4 E2B** (`gemma-4-E2B-it.litertlm`, ~2.58 GB, downloaded on demand—never packed in the APK) on GPU for streaming paper summaries, grounded Q&A, and figure explanation.
 
@@ -120,7 +124,7 @@ The PDF → Markdown stack runs on **4-thread ARM64 XNNPACK CPU** (`onnxruntime-
 ```bash
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
-Open the app and tap **`Convert PDF to Markdown`** to convert any PDF on your phone (the ~28.7 MB TATR INT8 model downloads automatically on first run into app-private storage, with automatic geometric fallback if offline). Converted outputs (`document.md` + `assets/*.png`) are saved to `filesDir/converted/`.
+Open the app and tap **`Import PDF`** to convert any PDF on your phone, extract tables & figures, and index it into your persistent offline library (the ~28.7 MB TATR INT8 model downloads automatically on first run into app-private storage, with automatic geometric fallback if offline). Converted outputs (`document.md` + `assets/*.png`) are saved to `filesDir/converted/` and indexed in SQLite for instant reopening across restarts.
 
 ### Run the Laptop Table Benchmark
 ```bash
@@ -137,6 +141,7 @@ bench/.venv/bin/python -m unittest bench/tables/test_bench.py
 ---
 
 ## Architecture Documentation & Roadmap
-- **[docs/DECISIONS.md](docs/DECISIONS.md):** Complete Architecture Decision Log documenting every technology choice, rejected alternative, and measured benchmark.
+- **[docs/DECISIONS.md](docs/DECISIONS.md):** Complete Architecture Decision Log (ADR-001, ADR-002, ADR-003) documenting every technology choice, rejected alternative, and measured benchmark.
+- **[docs/ROADMAP.md](docs/ROADMAP.md):** Completed milestones and upcoming multi-paper ablation & evaluation plan.
 - **[docs/PDF_TO_MARKDOWN_ARCHITECTURE.md](docs/PDF_TO_MARKDOWN_ARCHITECTURE.md):** Deep-dive on the flagship PDF → Markdown architecture (Step 1 — implemented & verified on Pixel 10).
 - **[docs/CHUNKING_AND_RETRIEVAL.md](docs/CHUNKING_AND_RETRIEVAL.md):** Step 2 — Structure-Aware Parent-Child Markdown Chunking + Breadcrumb Context + Matryoshka 256-dim EmbeddingGemma 2 + Hybrid BM25/Dense RRF retrieval (implemented & verified on Pixel 10; pure-Kotlin core ready for Android flagships + optional iOS).
