@@ -23,6 +23,22 @@ An offline-first Android application (BITS Pilani project) that converts scienti
 
 ---
 
+## App Screenshots (Build 03 — Pixel 10)
+
+Live captures from **Google Pixel 10 (`frankel`, Android 17)** running fully offline on `arXiv:1706.03762`. See **[docs/BUILD_PROGRESS.md](docs/BUILD_PROGRESS.md)** for the full build-by-build visual changelog and capture instructions.
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/build-03-unified-reader/01-library.png" width="160" alt="Offline Library" /><br /><sub><b>1. Library</b></sub></td>
+    <td align="center"><img src="docs/screenshots/build-03-unified-reader/02-document-figures.png" width="160" alt="Document and Figures" /><br /><sub><b>2. Document &amp; Figures</b></sub></td>
+    <td align="center"><img src="docs/screenshots/build-03-unified-reader/03-chat-cited-qa.png" width="160" alt="Cited Hybrid RAG QA" /><br /><sub><b>3. Cited Q&amp;A</b></sub></td>
+    <td align="center"><img src="docs/screenshots/build-03-unified-reader/04-chat-figure-explain.png" width="160" alt="Multimodal Figure Explanation" /><br /><sub><b>4. Figure Vision</b></sub></td>
+    <td align="center"><img src="docs/screenshots/build-03-unified-reader/05-summary.png" width="160" alt="AST Summary" /><br /><sub><b>5. AST Summary</b></sub></td>
+  </tr>
+</table>
+
+---
+
 ## System Architecture
 
 ```mermaid
@@ -97,9 +113,14 @@ The PDF → Markdown stack runs on **4-thread ARM64 XNNPACK CPU** (`onnxruntime-
 │   ├── src/test/                        # JVM unit tests (headings, XY-Cut++, TATR snap, publisher dedup)
 │   └── src/androidTest/                 # On-device flagship instrumentation benchmark
 ├── bench/tables/                        # Reproducible Python table benchmark harness (LaTeX truth, rules, TATR)
+├── scripts/
+│   └── capture_build_screenshots.sh     # Repeatable ADB screencap tool for BUILD_PROGRESS.md
 ├── train/                               # LoRA fine-tuning (Gemma 4 E2B) & evaluation scripts
 └── docs/
-    ├── DECISIONS.md                     # Architecture Decision Log (ADR-001, ADR-002)
+    ├── BUILD_PROGRESS.md                # Chronological build progress journal & visual verification
+    ├── screenshots/                     # Per-build Android UI captures (e.g., build-03-unified-reader/)
+    ├── DECISIONS.md                     # Architecture Decision Log (ADR-001, ADR-002, ADR-003)
+    ├── ROADMAP.md                       # Completed milestones & multi-paper evaluation roadmap
     ├── PDF_TO_MARKDOWN_ARCHITECTURE.md  # Step 1 flagship PDF->Markdown architecture report
     ├── CHUNKING_AND_RETRIEVAL.md        # Step 2 chunking & hybrid retrieval design (Android + optional iOS)
     └── HEADINGS.md                      # Section heading detection rules
@@ -141,6 +162,7 @@ bench/.venv/bin/python -m unittest bench/tables/test_bench.py
 ---
 
 ## Architecture Documentation & Roadmap
+- **[docs/BUILD_PROGRESS.md](docs/BUILD_PROGRESS.md):** Chronological build changelog with live Pixel 10 screenshots and UI proof per build stage.
 - **[docs/DECISIONS.md](docs/DECISIONS.md):** Complete Architecture Decision Log (ADR-001, ADR-002, ADR-003) documenting every technology choice, rejected alternative, and measured benchmark.
 - **[docs/ROADMAP.md](docs/ROADMAP.md):** Completed milestones and upcoming multi-paper ablation & evaluation plan.
 - **[docs/PDF_TO_MARKDOWN_ARCHITECTURE.md](docs/PDF_TO_MARKDOWN_ARCHITECTURE.md):** Deep-dive on the flagship PDF → Markdown architecture (Step 1 — implemented & verified on Pixel 10).
