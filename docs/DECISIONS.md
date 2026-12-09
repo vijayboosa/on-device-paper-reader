@@ -8,7 +8,8 @@ This file records every major architectural decision made for the on-device scie
 
 - **Date:** 2026-12-09
 - **Status:** Accepted, Implemented, and Verified on Pixel 10 (`frankel`, Android 17)
-- **Supporting Report:** [PDF_TO_MARKDOWN_ARCHITECTURE.md](PDF_TO_MARKDOWN_ARCHITECTURE.md)
+- **Supporting Report:** [Flagship Android PDF to Markdown.md](Flagship%20Android%20PDF%20to%20Markdown.md)
+- **Archived Alternative:** [On device PDF tables and figures.md](../archive/reports/On%20device%20PDF%20tables%20and%20figures.md)
 
 ### Problem
 Convert full scientific PDFs on flagship Android phones into complete Markdown (`.md`) while preserving:
@@ -53,7 +54,7 @@ Live Pixel 10 testing on an Elsevier Procedia paper (`doc_1796795957307`) reveal
 
 - **Date:** 2026-12-09
 - **Status:** Accepted, Implemented, and Verified on Pixel 10 (`frankel`, Android 17)
-- **Supporting Report:** [CHUNKING_AND_RETRIEVAL.md](CHUNKING_AND_RETRIEVAL.md)
+- **Supporting Report:** [On-Device Chunking and Hybrid Retrieval.md](On-Device%20Chunking%20and%20Hybrid%20Retrieval.md)
 
 ### Problem
 Chunk converted Markdown documents and index them for on-device RAG while retaining the exact structural integrity of the PDF (sections, subsections, atomic tables, figure links, page numbers) across Pixel 10, flagship Android devices, and optionally iOS.
@@ -113,4 +114,24 @@ After Steps 1 and 2, the app had separate prototype buttons (`Open PDF`, `Conver
    - Surfaces real cropped figure PNGs directly via `BitmapFactory` (zero third-party image-loader dependencies) with one-tap *"Explain with Gemma"* multimodal inspection, inline `[Section · Page N]` citations in Chat, and selectable text (`SelectionContainer`).
 4. **Cross-Flagship `Backend.GPU()` → `Backend.CPU()` Fallback:**
    - Attempts `Backend.GPU()` first on both `Engine` and `EmbeddingEngine`; if `initialize()` fails on a device with an incompatible OpenCL driver, discards the uninitialized instance without calling `close()` (avoiding LiteRT-LM's double/failed-close throw) and transparently falls back to `Backend.CPU()`.
+
+---
+
+## ADR-004: Two-Tier AST Summarization vs. Per-Subsection 4-Slot Templates (Build 04)
+
+- **Date:** 2026-12-09
+- **Status:** Accepted, Implemented, and Verified on Pixel 10 (`frankel`, Android 17)
+
+### Problem
+Build 03 iterated over every single AST subsection (27 sections in `arXiv:1706.03762`, including preamble `Document`, title/author blocks, tiny subsections like `5.3 Optimizer`, and `References`) using a rigid `Problem / Method / Result / Limitation` template with `"Not stated."` fallback. On Pixel 10 GPU, this took ~4 minutes, produced walls of repetitive `"Not stated."` text, and buried the actual paper summary at the bottom.
+
+### Decisions
+1. **Separate Fast `Quick Summary` From Optional `Section Notes`:**
+   - **`Quick Summary` (Default, 1 GPU call):** Uses `PaperSummaryBuilder.buildQuickSummaryContext` (pure Kotlin in `com.bits.paper.rag`) to gather high-signal AST content prioritizing `Abstract`, `Results/Experiments`, `Conclusion`, and `Method/Architecture` (~7,200 chars), generating a structured executive card (**TL;DR**, **Key Contributions**, **Main Results**, optional **Limitations**) in **21.8 s** on Pixel 10—roughly 10× faster than full-paper sequential loops.
+   - **`Section Notes` (Optional, collapsible per-section bullets):** `PaperSummaryBuilder.prepareTopLevelSections` filters boilerplate (`Document` preamble, title/author header, `References`, `Acknowledgments`), merges deep subsections (`3.1`, `3.2.1`, `6.1`) into their top-level parent sections, compacts verbose HTML `<table>` markup into pipe text while keeping exact numbers, and emits 2–3 concise `- ` bullet points per section rendered in collapsible Material 3 cards.
+2. **Explicit Prohibition on `"Not stated."` Filler:**
+   - Prompt instructions explicitly forbid `"Not stated."` / `"Not mentioned."` and omit absent slots cleanly instead of printing synthetic placeholder headings.
+3. **Zero-Migration Persistence (`PaperSummaryCodec`):**
+   - Stores both tiers (`<!-- EXEC_SUMMARY -->` + `<!-- SECTION_NOTE pages=... title=... -->`) inside `SqliteHybridStore`'s existing `documents.summary TEXT` column (`DB_VERSION = 2`) with automatic plain-text fallback for any pre-Build-04 saved summaries.
+
 

@@ -23,9 +23,9 @@ An offline-first Android application (BITS Pilani project) that converts scienti
 
 ---
 
-## App Screenshots (Build 03 — Pixel 10)
+## App Screenshots (Builds 03–04 — Pixel 10)
 
-Live captures from **Google Pixel 10 (`frankel`, Android 17)** running fully offline on `arXiv:1706.03762`. See **[docs/BUILD_PROGRESS.md](docs/BUILD_PROGRESS.md)** for the full build-by-build visual changelog and capture instructions.
+Live captures from **Google Pixel 10 (`frankel`, Android 17)** running fully offline on `arXiv:1706.03762`. See **[docs/BUILD_PROGRESS.md](docs/BUILD_PROGRESS.md)** for the full build-by-build visual changelog (including the 10× faster Build 04 two-tier summary upgrade) and capture instructions.
 
 <table>
   <tr>
@@ -33,7 +33,7 @@ Live captures from **Google Pixel 10 (`frankel`, Android 17)** running fully off
     <td align="center"><img src="docs/screenshots/build-03-unified-reader/02-document-figures.png" width="160" alt="Document and Figures" /><br /><sub><b>2. Document &amp; Figures</b></sub></td>
     <td align="center"><img src="docs/screenshots/build-03-unified-reader/03-chat-cited-qa.png" width="160" alt="Cited Hybrid RAG QA" /><br /><sub><b>3. Cited Q&amp;A</b></sub></td>
     <td align="center"><img src="docs/screenshots/build-03-unified-reader/04-chat-figure-explain.png" width="160" alt="Multimodal Figure Explanation" /><br /><sub><b>4. Figure Vision</b></sub></td>
-    <td align="center"><img src="docs/screenshots/build-03-unified-reader/05-summary.png" width="160" alt="AST Summary" /><br /><sub><b>5. AST Summary</b></sub></td>
+    <td align="center"><img src="docs/screenshots/build-04-smart-summary/01-quick-summary.png" width="160" alt="Build 04 Quick Summary" /><br /><sub><b>5. Quick Summary (Build 04)</b></sub></td>
   </tr>
 </table>
 
@@ -163,7 +163,7 @@ bench/.venv/bin/python -m unittest bench/tables/test_bench.py
 
 ## Architecture Documentation & Roadmap
 - **[docs/BUILD_PROGRESS.md](docs/BUILD_PROGRESS.md):** Chronological build changelog with live Pixel 10 screenshots and UI proof per build stage.
-- **[docs/DECISIONS.md](docs/DECISIONS.md):** Complete Architecture Decision Log (ADR-001, ADR-002, ADR-003) documenting every technology choice, rejected alternative, and measured benchmark.
+- **[docs/DECISIONS.md](docs/DECISIONS.md):** Complete Architecture Decision Log (ADR-001 through ADR-004) documenting every technology choice, rejected alternative, and measured benchmark.
 - **[docs/ROADMAP.md](docs/ROADMAP.md):** Completed milestones and upcoming multi-paper ablation & evaluation plan.
 - **[docs/PDF_TO_MARKDOWN_ARCHITECTURE.md](docs/PDF_TO_MARKDOWN_ARCHITECTURE.md):** Deep-dive on the flagship PDF → Markdown architecture (Step 1 — implemented & verified on Pixel 10).
 - **[docs/CHUNKING_AND_RETRIEVAL.md](docs/CHUNKING_AND_RETRIEVAL.md):** Step 2 — Structure-Aware Parent-Child Markdown Chunking + Breadcrumb Context + Matryoshka 256-dim EmbeddingGemma 2 + Hybrid BM25/Dense RRF retrieval (implemented & verified on Pixel 10; pure-Kotlin core ready for Android flagships + optional iOS).

@@ -67,7 +67,7 @@ The script automatically detects `adb`, writes a lossless PNG via `adb exec-out 
 
 ---
 
-### Build 03 — Unified 4-Tab Offline Reader, Persistent Library & GPU→CPU Fallback (Current)
+### Build 03 — Unified 4-Tab Offline Reader, Persistent Library & GPU→CPU Fallback
 
 - **Date:** `2026-12-09`
 - **Submission Baseline Commit:** `6f813dd`
@@ -126,7 +126,47 @@ The script automatically detects `adb`, writes a lossless PNG via `adb exec-out 
 
 ---
 
-## Template for Future Builds (Build 04+)
+### Build 04 — Two-Tier Smart Summary: Quick Summary & Collapsible Section Notes (Current)
+
+- **Date:** `2026-12-09`
+- **Device & Build:** Google Pixel 10 (`frankel`, Tensor G5, `1080×2424`, Android 17 / API 37), Debug APK (`./gradlew assembleDebug`)
+- **Verification:**
+  - `./gradlew testDebugUnitTest assembleDebug` — **PASS** (`0` warnings; includes 4 unit tests in `PaperSummaryBuilderTest`)
+  - Live interactive Pixel 10 run on `arXiv:1706.03762`:
+    - **`Quick Summary` (Tier 1):** Completed in **`21.8 s`** (single Gemma 4 E2B GPU pass — **~10× faster** than Build 03's ~4-minute all-subsection loop), outputting **TL;DR**, **Key Contributions**, and **Main Results** (`28.4 BLEU`, `41.8 BLEU`, `3.5 days on eight GPUs`) with **zero `"Not stated."` noise**.
+    - **`Section Notes` (Tier 2):** Merged 27 raw subsections into `13` clean top-level/figure-grouped sections (dropping preambles, title/author block, and `References`), completing in **`125.4 s`** and persisting both tiers cleanly in SQLite (`Summary` + `Summarized` library badge).
+
+#### What Changed in This Build
+- Added pure-Kotlin `PaperSummaryBuilder` + `PaperSummaryCodec` (`com.bits.paper.rag`) to strip boilerplate (`Document` preamble, title/author block, `References`, `Acknowledgments`), merge nested subsections (`3.1`, `3.2.1` → `3 Model Architecture`), compact verbose HTML `<table>` tags into pipe text while keeping exact numbers, and prioritize `Abstract + Results + Conclusion + Method` for the fast executive pass.
+- Replaced rigid `Problem / Method / Result / Limitation` `"Not stated."` repetition with clean **`TL;DR / Key Contributions / Main Results`** formatting (`Quick Summary`) plus **2–3 concise bullet notes per section** (`Section Notes`).
+- Upgraded `SummaryTab` UI (`ChatScreen.kt`) with dual action buttons (`Quick Summary` / `Refresh Summary` and `Section Notes` / `Refresh Notes`), a styled Executive Summary Card, and **collapsible per-section cards** (`Expand all` / `Collapse all` + auto-expand during live streaming).
+- Persisted both summary tiers in `SqliteHybridStore` (`documents.summary TEXT`, keeping `DB_VERSION = 2`) with backwards-compatible legacy fallback.
+
+#### Build 04 Visual Walkthrough (Live Pixel 10 Captures)
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="screenshots/build-04-smart-summary/01-quick-summary.png" width="220" alt="Build 04 Quick Summary" /><br />
+      <b>1. Fast Executive Quick Summary (21.8 s)</b><br />
+      <sub>Single-pass AST summary rendering bold <i>TL;DR</i>, <i>Key Contributions</i>, and <i>Main Results</i> (<code>28.4 BLEU</code>, <code>41.8 BLEU</code>) with zero <code>Not stated.</code> clutter.</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="screenshots/build-04-smart-summary/02-section-notes-expanded.png" width="220" alt="Build 04 Collapsible Section Notes" /><br />
+      <b>2. Collapsible Section Notes</b><br />
+      <sub>Merged top-level sections with page ranges (<code>2 Background</code>, expanded <code>3 Model Architecture · pp. 2-6</code>, <code>4 Why Self-Attention</code>) showing 3 concise bullet takeaways.</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="screenshots/build-04-smart-summary/03-library-summarized.png" width="220" alt="Build 04 Library Summarized Badge" /><br />
+      <b>3. Persistent Library Status</b><br />
+      <sub>SQLite v2 paper card automatically updates with both <code>Hybrid BM25+256d</code> and <code>Summarized</code> badges for instant offline reopening.</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Template for Future Builds (Build 05+)
 
 Copy this block whenever UI options, navigation flows, or core features are added or updated:
 

@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.bits.paper.pdf2md.PdfMarkdownPipeline
@@ -11,9 +12,13 @@ import com.bits.paper.rag.ChunkKind
 import com.bits.paper.rag.HybridDocumentIndex
 import com.bits.paper.rag.MarkdownDocumentChunker
 import com.bits.paper.rag.Matryoshka
+import com.bits.paper.rag.PaperSummaryBuilder
+import com.bits.paper.rag.PaperSummaryCodec
 import com.bits.paper.rag.RetrievedContext
 import com.bits.paper.rag.SavedPaperMeta
+import com.bits.paper.rag.SectionNote
 import com.bits.paper.rag.SqliteHybridStore
+import com.bits.paper.rag.StructuredPaperSummary
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
@@ -94,44 +99,46 @@ data class ChatUiState(
     val activePaper: SavedPaperMeta? = null,
     val activeMarkdown: String = "",
     val activeFigures: List<FigurePreview> = emptyList(),
+    val summary: StructuredPaperSummary = StructuredPaperSummary(),
+    val activeSummarySectionIdx: Int? = null,
     val summaryText: String = "",
     val messages: List<ChatMessage> = emptyList(),
 )
 
 private val ABSTRACT_INSTRUCTION = """
-    You summarize one scientific abstract. Use only the abstract. Write exactly these headings, each at most two sentences:
-    Problem
-    Method
-    Result
-    Limitation
-    If the abstract does not say, write "Not stated." under that heading. Do not add citations, math, or a preamble.
+    You summarize one scientific abstract. Use only the abstract. Write plain text headings:
+    TL;DR
+    Key Contributions
+    Main Results
+    Do not invent facts, add citations, or include a preamble.
 """.trimIndent()
 
-private val SECTION_INSTRUCTION = """
-    You summarize one section of a scientific paper. Use only that section. Write exactly these headings, each at most two sentences:
-    Problem
-    Method
-    Result
-    Limitation
-    If the section does not say, write "Not stated." under that heading. Do not add citations, math, or a preamble.
+private val QUICK_SUMMARY_INSTRUCTION = """
+    Summarize this scientific paper using only the provided sections. Write plain text headings without markdown bolding or preamble using this exact layout:
+
+    TL;DR
+    2-3 concise sentences explaining the core problem and proposed solution.
+
+    Key Contributions
+    - 2 to 4 brief bullets explaining the main methods or ideas.
+
+    Main Results
+    - 2 to 3 brief bullets citing exact numbers, metrics, and datasets from the text.
+
+    Limitations
+    1 concise sentence if limitations or tradeoffs are explicitly stated; otherwise omit the Limitations heading completely.
+
+    Never write "Not stated." or "Not mentioned." and never invent numbers.
 """.trimIndent()
 
-private val PAPER_INSTRUCTION = """
-    You are given summaries of sections of one paper. Write one summary of the paper. Use only those summaries. Write exactly these headings, each at most two sentences:
-    Problem
-    Method
-    Result
-    Limitation
-    If the summaries do not say, write "Not stated." under that heading. Do not add citations, math, or a preamble.
+private val SECTION_NOTES_INSTRUCTION = """
+    Summarize this paper section into 2 to 3 concise bullet points starting with "- ". Capture the main technical idea and exact numbers using only the provided text. Never write "Not stated.", do not use Problem/Method/Result/Limitation headings, and omit any preamble.
 """.trimIndent()
 
 private val SECTION_ANSWER_INSTRUCTION = """
     Answer in ordinary sentences using only the provided paper context (and image if attached). Cite exact numbers and facts from the context. If the context does not contain the answer, say that the paper context does not contain the answer.
 """.trimIndent()
 
-private const val PAPER_GROUP_CHARS = 8000
-private const val MAX_SECTION_BODY_CHARS = 8000
-private const val SUMMARY_SEPARATOR = "\n\n"
 private const val SEARCH_DOCUMENT_PREFIX = "task: search result | text: "
 private const val SEARCH_QUERY_PREFIX = "task: search query | text: "
 
@@ -321,6 +328,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         activePaper = savedMeta,
                         activeMarkdown = converted.document.markdown,
                         activeFigures = figures,
+                        summary = StructuredPaperSummary(),
+                        activeSummarySectionIdx = null,
                         summaryText = "",
                         messages = emptyList(),
                         inputHint = PAPER_INPUT_HINT,
@@ -366,6 +375,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 val figures = extractFigurePreviews(index, outDir)
+                val decodedSummary = PaperSummaryCodec.decode(meta.summary)
 
                 hybridIndex = index
                 hybridOutputDir = outDir
@@ -376,7 +386,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         activePaper = meta,
                         activeMarkdown = markdown,
                         activeFigures = figures,
-                        summaryText = meta.summary.orEmpty(),
+                        summary = decodedSummary,
+                        activeSummarySectionIdx = null,
+                        summaryText = decodedSummary.toPlainText(),
                         messages = emptyList(),
                         inputHint = PAPER_INPUT_HINT,
                         activeTab = AppTab.CHAT,
@@ -415,6 +427,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     activePaper = if (wasActive) null else st.activePaper,
                     activeMarkdown = if (wasActive) "" else st.activeMarkdown,
                     activeFigures = if (wasActive) emptyList() else st.activeFigures,
+                    summary = if (wasActive) StructuredPaperSummary() else st.summary,
+                    activeSummarySectionIdx = if (wasActive) null else st.activeSummarySectionIdx,
                     summaryText = if (wasActive) "" else st.summaryText,
                     messages = if (wasActive) emptyList() else st.messages,
                     inputHint = if (wasActive) DEFAULT_INPUT_HINT else st.inputHint,
@@ -495,10 +509,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Summarizes the active paper directly from the clean Markdown AST sections
-     * (`hybridIndex.tree.sections`), persisting the resulting summary in SQLite.
+     * Generates a crisp executive summary (~10-15 s) in a single GPU pass using high-signal
+     * sections from the clean Markdown AST, preserving any existing section notes in SQLite.
      */
-    fun summarizeActivePaper() {
+    fun summarizeQuick() {
         engineScope.launch {
             mutex.withLock {
                 val current = _state.value
@@ -506,94 +520,135 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 val meta = current.activePaper ?: return@withLock
                 if (current.phase != ModelPhase.READY || current.busy) return@withLock
 
-                val sections = index.tree.sections
-                    .filter { it.body.isNotBlank() }
-                    .map { it.title to it.body.take(MAX_SECTION_BODY_CHARS) }
-                if (sections.isEmpty()) return@withLock
+                val quickPrompt = PaperSummaryBuilder.buildQuickSummaryContext(index.tree)
+                if (quickPrompt.isBlank()) return@withLock
 
-                val stillRunning = "Paper summary is still running."
-                val paperHeading = "Paper summary\n"
-                var markerAppended = false
-
+                val startMs = SystemClock.elapsedRealtime()
+                val preservedNotes = current.summary.sectionNotes
                 _state.update {
+                    val cleared = StructuredPaperSummary(executiveSummary = "", sectionNotes = preservedNotes)
                     it.copy(
                         busy = true,
-                        summaryText = "",
-                        status = "Summarizing ${sections.size} sections...",
+                        summary = cleared,
+                        activeSummarySectionIdx = null,
+                        summaryText = cleared.toPlainText(),
+                        status = "Generating quick summary...",
                         error = null,
                         activeTab = AppTab.SUMMARY,
                     )
                 }
 
                 try {
-                    val summaries = mutableListOf<String>()
-                    sections.forEachIndexed { idx, (title, body) ->
-                        _state.update {
-                            it.copy(status = "Summarizing ${idx + 1} of ${sections.size}: $title")
-                        }
-                        newConversation(SECTION_INSTRUCTION)
-                        _state.update { it.copy(summaryText = it.summaryText + title + "\n") }
-                        val summary = streamSummary(
-                            checkNotNull(conversation),
-                            title + "\n" + body,
+                    newConversation(QUICK_SUMMARY_INSTRUCTION)
+                    val streamed = StringBuilder()
+                    checkNotNull(conversation).sendMessageAsync(quickPrompt).collect { chunk ->
+                        streamed.append(chunk.toString())
+                        val updated = StructuredPaperSummary(
+                            executiveSummary = streamed.toString(),
+                            sectionNotes = preservedNotes,
                         )
-                        summaries += summary
-                        _state.update { it.copy(summaryText = it.summaryText + "\n\n") }
-                    }
-
-                    _state.update { it.copy(summaryText = it.summaryText + stillRunning) }
-                    markerAppended = true
-
-                    var level: List<String> = summaries
-                    while (joinedLength(level) > PAPER_GROUP_CHARS) {
-                        val groups = groupSummaries(level, PAPER_GROUP_CHARS)
-                        val next = mutableListOf<String>()
-                        groups.forEachIndexed { idx, group ->
-                            _state.update {
-                                it.copy(status = "Summarizing the paper: group ${idx + 1} of ${groups.size}")
-                            }
-                            newConversation(PAPER_INSTRUCTION)
-                            next += collectSummary(
-                                checkNotNull(conversation),
-                                group.joinToString(SUMMARY_SEPARATOR),
-                            )
-                        }
-                        val before = joinedLength(level)
-                        val after = joinedLength(next)
-                        if (next.isEmpty() || after >= before) {
-                            throw IOException("Paper summary did not shrink under $PAPER_GROUP_CHARS chars.")
-                        }
-                        level = next
-                    }
-
-                    _state.update { it.copy(status = "Writing the paper summary") }
-                    val curSummary = _state.value.summaryText
-                    if (curSummary.endsWith(stillRunning)) {
                         _state.update {
-                            it.copy(summaryText = curSummary.removeSuffix(stillRunning) + paperHeading)
+                            it.copy(summary = updated, summaryText = updated.toPlainText())
                         }
-                        markerAppended = false
                     }
 
-                    newConversation(PAPER_INSTRUCTION)
-                    streamSummary(
-                        checkNotNull(conversation),
-                        level.joinToString(SUMMARY_SEPARATOR),
+                    val finalStructured = StructuredPaperSummary(
+                        executiveSummary = streamed.toString().trim(),
+                        sectionNotes = preservedNotes,
                     )
-
-                    val finalSummary = _state.value.summaryText.trim()
-                    withContext(Dispatchers.IO) {
-                        SqliteHybridStore(getApplication<Application>()).use { store ->
-                            store.updateSummary(meta.docId, finalSummary)
-                        }
-                    }
-                    val updatedPapers = loadPaperList()
-                    val updatedMeta = updatedPapers.firstOrNull { it.docId == meta.docId } ?: meta.copy(summary = finalSummary)
+                    persistSummary(meta, finalStructured)
+                    val sec = String.format(Locale.US, "%.1f s", (SystemClock.elapsedRealtime() - startMs) / 1000.0)
                     _state.update {
                         it.copy(
-                            papers = updatedPapers,
-                            activePaper = updatedMeta,
-                            status = "Summary saved to library.",
+                            summary = finalStructured,
+                            summaryText = finalStructured.toPlainText(),
+                            status = "Quick summary saved ($sec).",
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _state.update { it.copy(error = e.message ?: e::class.java.simpleName) }
+                } finally {
+                    _state.update { it.copy(busy = false) }
+                }
+            }
+        }
+    }
+
+    /**
+     * Generates concise 2-3 bullet notes for each merged top-level section (~6-8 calls)
+     * skipping boilerplate preambles, References, and tiny subsections.
+     */
+    fun generateSectionNotes() {
+        engineScope.launch {
+            mutex.withLock {
+                val current = _state.value
+                val index = hybridIndex ?: return@withLock
+                val meta = current.activePaper ?: return@withLock
+                if (current.phase != ModelPhase.READY || current.busy) return@withLock
+
+                val topSections = PaperSummaryBuilder.prepareTopLevelSections(index.tree)
+                if (topSections.isEmpty()) return@withLock
+
+                val startMs = SystemClock.elapsedRealtime()
+                val preservedExec = current.summary.executiveSummary
+                val collectedNotes = mutableListOf<SectionNote>()
+
+                _state.update {
+                    val resetNotes = StructuredPaperSummary(executiveSummary = preservedExec, sectionNotes = emptyList())
+                    it.copy(
+                        busy = true,
+                        summary = resetNotes,
+                        activeSummarySectionIdx = 0,
+                        summaryText = resetNotes.toPlainText(),
+                        status = "Generating notes for ${topSections.size} sections...",
+                        error = null,
+                        activeTab = AppTab.SUMMARY,
+                    )
+                }
+
+                try {
+                    topSections.forEachIndexed { idx, sec ->
+                        val noteStub = SectionNote(sec.title, sec.pageStart, sec.pageEnd, "")
+                        collectedNotes += noteStub
+                        val buf = StringBuilder()
+
+                        _state.update {
+                            val snapshot = StructuredPaperSummary(preservedExec, collectedNotes.toList())
+                            it.copy(
+                                activeSummarySectionIdx = idx,
+                                summary = snapshot,
+                                summaryText = snapshot.toPlainText(),
+                                status = "Section ${idx + 1} of ${topSections.size}: ${sec.title}",
+                            )
+                        }
+
+                        newConversation(SECTION_NOTES_INSTRUCTION)
+                        val prompt = "${sec.title} (pp. ${sec.pageStart}-${sec.pageEnd})\n\n${sec.body}"
+                        checkNotNull(conversation).sendMessageAsync(prompt).collect { chunk ->
+                            buf.append(chunk.toString())
+                            collectedNotes[idx] = noteStub.copy(bullets = buf.toString())
+                            val snapshot = StructuredPaperSummary(preservedExec, collectedNotes.toList())
+                            _state.update {
+                                it.copy(summary = snapshot, summaryText = snapshot.toPlainText())
+                            }
+                        }
+                        collectedNotes[idx] = noteStub.copy(bullets = buf.toString().trim())
+                    }
+
+                    val finalStructured = StructuredPaperSummary(
+                        executiveSummary = preservedExec,
+                        sectionNotes = collectedNotes.toList(),
+                    )
+                    persistSummary(meta, finalStructured)
+                    val secStr = String.format(Locale.US, "%.1f s", (SystemClock.elapsedRealtime() - startMs) / 1000.0)
+                    _state.update {
+                        it.copy(
+                            summary = finalStructured,
+                            activeSummarySectionIdx = null,
+                            summaryText = finalStructured.toPlainText(),
+                            status = "${topSections.size} section notes saved ($secStr).",
                         )
                     }
                 } catch (e: CancellationException) {
@@ -601,11 +656,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 } catch (e: Exception) {
                     _state.update {
                         it.copy(
-                            summaryText = if (markerAppended) {
-                                it.summaryText.removeSuffix(stillRunning)
-                            } else {
-                                it.summaryText
-                            },
+                            activeSummarySectionIdx = null,
                             error = e.message ?: e::class.java.simpleName,
                         )
                     }
@@ -613,6 +664,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     _state.update { it.copy(busy = false) }
                 }
             }
+        }
+    }
+
+    fun summarizeActivePaper() = summarizeQuick()
+
+    private suspend fun persistSummary(meta: SavedPaperMeta, summary: StructuredPaperSummary) {
+        val encoded = PaperSummaryCodec.encode(summary)
+        val app = getApplication<Application>()
+        withContext(Dispatchers.IO) {
+            SqliteHybridStore(app).use { store ->
+                store.updateSummary(meta.docId, encoded)
+            }
+        }
+        val updatedPapers = loadPaperList()
+        val updatedMeta = updatedPapers.firstOrNull { it.docId == meta.docId } ?: meta.copy(summary = encoded)
+        _state.update {
+            it.copy(
+                papers = updatedPapers,
+                activePaper = updatedMeta,
+            )
         }
     }
 
@@ -815,67 +886,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         return full.toString()
-    }
-
-    private suspend fun streamSummary(conversation: Conversation, prompt: String): String {
-        val full = StringBuilder()
-        conversation.sendMessageAsync(prompt).collect { message ->
-            val chunk = message.toString()
-            full.append(chunk)
-            _state.update { it.copy(summaryText = it.summaryText + chunk) }
-        }
-        return full.toString()
-    }
-
-    private suspend fun collectSummary(conversation: Conversation, prompt: String): String {
-        val full = StringBuilder()
-        conversation.sendMessageAsync(prompt).collect { message ->
-            full.append(message.toString())
-        }
-        return full.toString()
-    }
-
-    private fun joinedLength(items: List<String>): Int =
-        if (items.isEmpty()) {
-            0
-        } else {
-            items.sumOf { it.length } + SUMMARY_SEPARATOR.length * (items.size - 1)
-        }
-
-    private fun groupSummaries(items: List<String>, limit: Int): List<List<String>> {
-        val groups = mutableListOf<List<String>>()
-        val current = mutableListOf<String>()
-        var currentLength = 0
-
-        fun flush() {
-            if (current.isNotEmpty()) {
-                groups += current.toList()
-                current.clear()
-                currentLength = 0
-            }
-        }
-
-        items.forEach { item ->
-            if (item.length > limit) {
-                flush()
-                groups += listOf(item)
-                return@forEach
-            }
-            if (current.isNotEmpty() &&
-                currentLength + SUMMARY_SEPARATOR.length + item.length > limit
-            ) {
-                flush()
-            }
-            currentLength +=
-                if (current.isEmpty()) {
-                    item.length
-                } else {
-                    SUMMARY_SEPARATOR.length + item.length
-                }
-            current += item
-        }
-        flush()
-        return groups
     }
 
     private fun newConversation(instruction: String?) {

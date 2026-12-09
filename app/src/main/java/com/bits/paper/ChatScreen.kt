@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bits.paper.rag.SavedPaperMeta
+import com.bits.paper.rag.SectionNote
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -198,7 +199,8 @@ fun ChatScreen(viewModel: ChatViewModel = viewModel()) {
 
                     AppTab.SUMMARY -> SummaryTab(
                         state = state,
-                        onSummarize = viewModel::summarizeActivePaper,
+                        onQuickSummarize = viewModel::summarizeQuick,
+                        onGenerateSectionNotes = viewModel::generateSectionNotes,
                         onCopy = { copyToClipboard(context, "Paper Summary", state.summaryText) },
                     )
 
@@ -467,34 +469,56 @@ private fun ChatBubble(
 @Composable
 private fun SummaryTab(
     state: ChatUiState,
-    onSummarize: () -> Unit,
+    onQuickSummarize: () -> Unit,
+    onGenerateSectionNotes: () -> Unit,
     onCopy: () -> Unit,
 ) {
-    val scrollState = rememberScrollState()
-    LaunchedEffect(state.summaryText.length) {
-        if (state.busy) scrollState.scrollTo(scrollState.maxValue)
+    val summary = state.summary
+    val notes = summary.sectionNotes
+    var expandedKeys by rememberSaveable(state.activePaper?.docId) {
+        mutableStateOf(setOf<Int>())
     }
+    val hasActive = state.activePaper != null
+    val readyAndIdle = hasActive && state.phase == ModelPhase.READY && !state.busy
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Button(
-                onClick = onSummarize,
-                enabled = state.activePaper != null && state.phase == ModelPhase.READY && !state.busy,
+                onClick = onQuickSummarize,
+                enabled = readyAndIdle,
                 modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
             ) {
-                Text(if (state.summaryText.isBlank()) "Summarize Paper" else "Re-Summarize")
+                Text(
+                    text = if (summary.executiveSummary.isBlank()) "Quick Summary" else "Refresh Summary",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             OutlinedButton(
+                onClick = onGenerateSectionNotes,
+                enabled = readyAndIdle,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = if (notes.isEmpty()) "Section Notes" else "Refresh Notes",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            TextButton(
                 onClick = onCopy,
-                enabled = state.summaryText.isNotBlank(),
+                enabled = !summary.isBlank,
             ) {
                 Text("Copy")
             }
@@ -505,17 +529,187 @@ private fun SummaryTab(
         SelectionContainer(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(scrollState),
+                .fillMaxWidth(),
         ) {
-            Text(
-                text = when {
-                    state.summaryText.isNotBlank() -> state.summaryText
-                    state.activePaper == null -> "Import or open a paper from the Library tab first."
-                    else -> "Tap \"Summarize Paper\" to summarize each clean Markdown AST section and generate an offline paper summary."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            if (summary.isBlank) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (!hasActive) {
+                            "Import or open a paper from the Library tab first."
+                        } else {
+                            "Tap Quick Summary for a concise ~10–15 s overview (TL;DR, contributions, and key results), or Section Notes for collapsible per-section takeaways."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 12.dp),
+                ) {
+                    if (summary.executiveSummary.isNotBlank()) {
+                        item(key = "exec_summary") {
+                            ExecutiveSummaryCard(text = summary.executiveSummary)
+                        }
+                    }
+
+                    if (notes.isNotEmpty()) {
+                        item(key = "notes_header") {
+                            val allExpanded = notes.indices.all { it in expandedKeys }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Section Notes (${notes.size})",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                TextButton(
+                                    onClick = {
+                                        expandedKeys = if (allExpanded) {
+                                            emptySet()
+                                        } else {
+                                            notes.indices.toSet()
+                                        }
+                                    },
+                                ) {
+                                    Text(if (allExpanded) "Collapse all" else "Expand all")
+                                }
+                            }
+                        }
+
+                        items(notes.size, key = { idx -> "sec_note_$idx" }) { idx ->
+                            val note = notes[idx]
+                            val isExpanded = idx in expandedKeys || idx == state.activeSummarySectionIdx
+                            SectionNoteCard(
+                                note = note,
+                                expanded = isExpanded,
+                                onToggle = {
+                                    expandedKeys = if (idx in expandedKeys) {
+                                        expandedKeys - idx
+                                    } else {
+                                        expandedKeys + idx
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExecutiveSummaryCard(text: String) {
+    val headingNames = setOf("tl;dr", "tldr", "key contributions", "main results", "limitations")
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            text.lines().forEach { rawLine ->
+                val trimmed = rawLine.trim()
+                if (trimmed.isEmpty()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                } else {
+                    val cleanHeading = trimmed
+                        .removePrefix("###").removePrefix("##").removePrefix("#")
+                        .replace("**", "")
+                        .trimEnd(':')
+                        .trim()
+                    if (cleanHeading.lowercase() in headingNames) {
+                        Text(
+                            text = if (cleanHeading.equals("tldr", ignoreCase = true)) "TL;DR" else cleanHeading,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    } else {
+                        val cleanBody = trimmed.replace("**", "")
+                        Text(
+                            text = cleanBody,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionNoteCard(
+    note: SectionNote,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    val pageLabel = if (note.pageStart == note.pageEnd) {
+        "p. ${note.pageStart}"
+    } else {
+        "pp. ${note.pageStart}-${note.pageEnd}"
+    }
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onToggle() },
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = note.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = pageLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    text = if (expanded) "▾" else "▸",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+            if (expanded) {
+                HorizontalDivider()
+                Text(
+                    text = note.bullets.replace("**", "").ifBlank { "Summarizing..." },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
         }
     }
 }
