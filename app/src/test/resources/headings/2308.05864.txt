@@ -1,0 +1,1363 @@
+The Multi-modality Cell Segmentation Challenge:
+Towards Universal Solutions
+Jun Ma1,2,3, Ronald Xie1,3,4, Shamini Ayyadhury5,6∗, Cheng Ge7∗,
+Anubha Gupta8∗, Ritu Gupta9∗, Song Gu10∗, Yao Zhang11∗, Gihun Lee12,
+Joonkee Kim12, Wei Lou13,14, Haofeng Li13, Eric Upschulte15, Timo Dickscheid15,16,
+José Guilherme de Almeida17,18, Yixin Wang19, Lin Han20, Xin Yang21,
+Marco Labagnara22, Vojislav Gligorovski22, Maxime Scheder22,
+Sahand Jamal Rahi22, Carly Kempster23, Alice Pollitt23, Leon Espinosa24,
+Tâm Mignot24, Jan Moritz Middeke25,26, Jan-Niklas Eckardt25,26, Wangkai Li27,
+Zhaoyang Li28, Xiaochen Cai29, Bizhe Bai30, Noah F. Greenwald31,
+David Van Valen32,33, Erin Weisbart34, Beth A. Cimini34, Trevor Cheung1,35,
+Oscar Brück36,37, Gary D. Bader4,5,6,38,39,40, and Bo Wang1,2,3,38,41†
+April 2, 2024
+1Peter Munk Cardiac Centre, University Health Network, Toronto, ON, Canada
+2Department of Laboratory Medicine and Pathobiology, University of Toronto,
+Toronto, ON, Canada
+3Vector Institute, Toronto, ON, Canada
+4Department of Molecular Genetics, University of Toronto, Toronto, ON,
+Canada
+5Donnelly Centre, University of Toronto, Toronto, ON, Canada
+6Princess Margaret Cancer Centre, University Health Network, Toronto, ON,
+Canada
+7School of Medicine and Pharmacy, Ocean University of China, Qingdao, China
+8Department of Electronics and Communications Engineering, Indraprastha In-
+stitute of Information Technology Delhi (IIITD), New Delhi, India
+9Laboratory Oncology, Dr. BRA-IRCH, All India Institute of Medical Sciences,
+New Delhi, India
+10Department of Image Reconstruction, Nanjing Anke Medical Technology Co.,
+Ltd., Nanjing, China
+11Shanghai Artificial Intelligence Laboratory, Shanghai, China
+12Graduate School of AI, KAIST, Seoul, South Korea
+13Shenzhen Research Institute of Big Data, Shenzhen, China
+14Chinese University of Hongkong (Shenzhen), Shenzhen, China
+15Institute of Neuroscience and Medicine (INM-1) and Helmholtz AI, Research
+Center Jülich, Jülich, Germany
+1
+ar
+X
+iv
+:2
+30
+8.
+05
+86
+4v
+2 
+ [
+ee
+ss
+.I
+V
+] 
+ 1
+ A
+pr
+ 2
+02
+4
+16Faculty of Mathematics and Natural Sciences - Institute of Computer Science,
+Heinrich Heine University Düsseldorf, Düsseldorf, Germany
+17European Molecular Biology Laboratory, European Bioinformatics Institute
+(EMBL-EBI), Hinxton, UK
+18Champalimaud Foundation - Centre for the Unknown, Lisbon, Portugal
+19Department of Bioengineering, Stanford University, Palo Alto, CA, USA
+20Tandon School of Engineering, New York University, New York, NY, USA
+21School of Biomedical Engineering, Health Science Center, Shenzhen Univer-
+sity, Shenzhen, China
+22Laboratory of the Physics of Biological Systems, Institute of Physics, École
+Polytechnique Fédérale de Lausanne (EPFL), Lausanne, Switzerland
+23School of Biological Sciences, University of Reading, Reading, UK
+24Laboratoire de Chimie Bactérienne, CNRS–Université Aix-Marseille UMR,
+Institut de Microbiologie de la Méditerranée, Marseille, France
+25Department of Internal Medicine I, University Hospital Dresden, Technical
+University Dresden, Dresden, Germany
+26Else Kroener Fresenius Center for Digital Health, Technical University Dres-
+den, Dresden, Germany
+27Department of Automation, University of Science and Technology of China,
+Hefei, China
+28Institute of Advanced Technology, University of Science and Technology of
+China, Hefei, China
+29Department of Computer Science and Technology, Nanjing University, Nan-
+jing, China
+30School of EECS, The University of Queensland, Brisbane, Australia
+31School of Medicine, Stanford University, Palo Alto, CA, USA
+32Division of Computing and Mathematical Science, Caltech, Pasadena, USA
+33Howard Hughes Medical Institute, MD, USA
+34Imaging Platform, Broad Institute of MIT and Harvard, Cambridge, MA,
+USA
+35Department of Computer Science, University of Waterloo, Waterloo, Canada
+36Hematoscope Lab, Comprehensive Cancer Center & Center of Diagnostics,
+Helsinki University Hospital, Helsinki, Finland
+37Department of Oncology, University of Helsinki, Helsinki, Finland
+38Department of Computer Science, University of Toronto, Toronto, ON,
+Canada
+39Lunenfeld-Tanenbaum Research Institute, Sinai Health System, Toronto, ON,
+Canada
+40CIFAR Multiscale Human Program, CIFAR, Toronto, ON, Canada
+41UHN AI Hub, University Health Network, Toronto, ON, Canada
+∗These authors contributed equally.
+†Corresponding author. Email: bowang@vectorinstitute.ai
+2
+Abstract
+Cell segmentation is a critical step for quantitative single-cell analy-
+sis in microscopy images. Existing cell segmentation methods are often
+tailored to specific modalities or require manual interventions to spec-
+ify hyper-parameters in different experimental settings. Here, we present
+a multi-modality cell segmentation benchmark, comprising over 1500 la-
+beled images derived from more than 50 diverse biological experiments.
+The top participants developed a Transformer-based deep-learning algo-
+rithm that not only exceeds existing methods but can also be applied
+to diverse microscopy images across imaging platforms and tissue types
+without manual parameter adjustments. This benchmark and the im-
+proved algorithm offer promising avenues for more accurate and versatile
+cell analysis in microscopy imaging.
+Introduction
+Cell segmentation is a fundamental task that is universally required for biologi-
+cal image analysis across a large number of different experimental settings and
+imaging modalities. For example, in multiplexed fluorescence image-based can-
+cer microenvironment analysis, cell segmentation is the prerequisite for the iden-
+tification of tumor sub-types, composition, and organization, which can lead to
+important biological insights [4,22,27]. However, the development of a universal
+and automatic cell segmentation technique continues to pose major challenges
+due to the extensive diversity observed in microscopy images. This diversity
+arises from variations in cell origins, microscopy types, staining techniques, and
+cell morphologies. Recent advances [20] have successfully demonstrated the fea-
+sibility of automatic and precise cellular segmentation for specific microscopy
+image types and cell types, such as fluorescence and mass spectrometry im-
+ages [16, 26], differential interference contrast images of platelets [24], bacteria
+images [8] and yeast images [2,10], but the selection of appropriate segmentation
+models remains a non-trivial task for non-expert users in conventional biology
+laboratories.
+Efforts have been made towards the development of generalized cell seg-
+mentation algorithms [8, 41]. However, these algorithms were primarily trained
+using datasets consisting of gray-scale images and two-channel fluorescent im-
+ages, lacking the necessary diversity to ensure robust generalization across a
+wide range of imaging modalities. For example, the segmentation models have
+struggled to perform effectively on RGB images, such as bone marrow aspirate
+slides stained with Jenner-Giemsa. Furthermore, these models often require
+manual selection of both the model type and the specific image channel to be
+segmented, posing challenges for biologists with limited computational exper-
+tise. In addition to directly training general cell segmentation models with
+large-scale labeled datasets, transfer learning-based algorithms are a comple-
+mentary branch towards universal solutions, allowing biologists to rapidly train
+customized models on their own microscopy images. A prime example is Cell-
+pose 2.0 [35], which demonstrates the efficacy of adapting a pre-trained model
+3
+to new images. Remarkably, it only requires 500–1,000 user-annotated image
+patches to achieve performance on par with models trained on thousands of
+image patches.
+Biomedical image data science competitions have emerged as an effective
+way to accelerate the development of cutting-edge algorithms. Several success-
+ful competitions have been specifically organized for microscopy image analy-
+sis, such as the cell tracking challenge (CTC) [33, 43], the Data Science Bowl
+(DSB) challenge [3], and Colon Nuclei Identification and Counting Challenge
+(CoNIC) [14]. These competitions have played a crucial role in expediting the
+adoption of modern machine learning and deep learning algorithms in biomed-
+ical image analysis. However, it is worth noting that these challenges have
+primarily focused on a limited subset of microscopy image types. For example,
+the CTC primarily concentrated on label-free images, thereby excluding stained
+images such as multiplexed immunofluorescent images. Similarly, the DSB chal-
+lenge emphasized nucleus segmentation in fluorescent and histology images while
+disregarding phase-contrast and differential interference contrast images. The
+segmentation task in the CoNIC challenge is also limited to nucleus segmenta-
+tion in H&E stained images. Consequently, the algorithms developed through
+these competitions are often tailored to handle only specific types of microscopy
+images, limiting their generalizability. Moreover, the evaluation metrics used in
+these challenges predominantly prioritize segmentation accuracy, while neglect-
+ing algorithm efficiency. As a result, the pursuit of higher accuracy scores often
+leads to the adoption of computationally demanding approaches. For instance,
+the CTC top-performing algorithms [33] employed customized models for each
+dataset in the cell segmentation task, while the DSB winning algorithm [3] used
+an ensemble of 32 models. Such resource-intensive strategies hinder the wide
+deployment of these algorithms in biology practice.
+To overcome the aforementioned limitations and foster the development of
+universal and efficient cell segmentation methods for microscopy images, we
+took the initiative to organize a global challenge at the Conference on Neural
+Information Processing Systems (NeurIPS). As one of the largest international
+conferences in the field of artificial intelligence (AI), NeurIPS provided an ideal
+platform for this endeavor. Participants in the challenge were provided with a
+diverse training set and a separate tuning set to develop and refine their cell
+segmentation algorithms. During the testing phase, participants were required
+to package their algorithms as Docker containers, enabling the challenge orga-
+nizers to evaluate them on a carefully curated holdout testing set on the same
+computing platform. Importantly, the holdout testing set incorporated images
+from new biological experiments, aiming to assess the algorithms’ ability to
+generalize effectively to previously unseen data. Additionally, the testing set
+included two whole-slide images, serving as a means to evaluate the algorithms’
+suitability for handling large-scale images. Different from existing challenges
+that focused on specific microscopy image types, this initiative represents the
+first instance where cell segmentation algorithms were challenged to efficiently
+handle a broad spectrum of microscopy images with one single model and gen-
+eralize to new images without manual intervention.
+4
+Figure 1: Overview of the challenge task and pipeline. a, The challenge
+aims to facilitate the development of universal cell segmentation algorithms that
+can segment a wide range of microscopy images without manual intervention. b,
+The challenge contains two phases. During the development phase, participants
+develop automatic segmentation algorithms based on 1000 labeled images and
+1725 unlabeled images. The algorithms can be evaluated on a tuning set with
+101 images and the online evaluation platform will automatically return back the
+quantitative performance. During the testing phase, each team can submit one
+algorithm via the Docker container as the final solution, which is independently
+evaluated on the holdout testing set with 422 images to obtain ranking results.
+5
+Results
+Challenge design: towards universal and efficient cell seg-
+mentation algorithms
+The primary objective of this challenge was to benchmark universal algorithms
+capable of accurately segmenting cells from a wide range of microscopy images
+obtained from various imaging platforms and tissue types, without requiring
+additional parameter tuning (Fig. 1a). The algorithms were expected to op-
+erate in a fully automatic manner, generating cell instance masks where each
+cell is assigned a unique label. The challenge comprised two phases (Fig. 1b).
+In the development phase, participants were provided with a dataset consisting
+of 1000 microscopy images, each accompanied by annotated cell masks. Rec-
+ognizing the potential benefits of leveraging unlabeled data to enhance model
+performance [42], we also made an additional set of 1725 unlabeled images avail-
+able for participants to utilize. Participants were given the flexibility to decide
+whether to incorporate this unlabeled dataset into their algorithms. This setup
+aligns with real-world scenarios encountered in biological research, where only
+a limited number of labeled images are typically available alongside a wealth of
+unlabeled images.
+To facilitate timely model validation, a separate tuning set containing 101
+images was provided to participants, but the corresponding annotations were
+not disclosed. Instead, we established an online evaluation platform, enabling
+participants to upload their segmentation results and receive evaluation scores.
+These scores were made publicly available on a leaderboard, enabling direct com-
+parisons among participants and their algorithms throughout the development
+phase.
+In the subsequent testing phase, the top 30 teams, as ranked on the public
+tuning set leaderboard, were invited to make the testing submission. The testing
+set remained hidden from participants, aiming to avoid potential label leaking
+and cheating. To ensure standardized evaluation, participants were required to
+package and submit their algorithms as Docker containers. Challenge organizers
+run the submitted Docker containers on the holdout testing set comprising 422
+microscopy images. Out of the 30 invited top teams, 28 teams made successful
+submissions, while one team did not submit and another team submitted after
+the deadline, making their submission ineligible for final ranking. To ensure a
+fair comparison, we executed the Docker containers sequentially on the same
+workstation. The running time for each image was recorded, alongside the
+corresponding segmentation accuracy score. Both of them were used for the
+final ranking and subsequent analysis of the algorithms (Methods).
+Challenge data: a large and diverse multi-modality mi-
+croscopy image dataset
+Data diversity plays a pivotal role in constructing generalist microscopy image
+segmentation models [32]. In this challenge, we incorporated the diversity of
+6
+Figure 2: Dataset overview. a, The challenge provides a diverse microscopy
+image dataset that includes tissue cells, cultured cells, label-free cells, stained
+cells, and different microscopes (i.e., brightfield, fluorescent, phase-contrast
+(PC), and (Differential Interference Contrast) DIC). b, The geographical dis-
+tribution of data sources and challenge participants. The red, green, purple,
+and blue address icons denote the countries or regions where the brightfield,
+fluorescent, phase-contrast, and differential interference contrast image datasets
+are from, respectively. The size of the pink circle in each country is proportional
+to the number of participants from the corresponding country. c, The number
+of images in the training set. d, The number of labeled cells in the training set.
+e, Randomly selected examples (from left to right: brightfield, fluorescent, PC,
+and DIC images) from the training set (the 1st row) and testing set (the 2nd
+row). f, The number of images in the testing set. g, The number of cells in the
+testing set. There are two fluorescent whole-slide images (WSI) in the testing
+set.
+7
+microscopy images from four dimensions: cell origins, staining methods, mi-
+croscope types, and cell morphologies (Fig. 2a). First, the origin of cells in
+microscopy images varies substantially, as they can derive from diverse tissues
+or exist within cell cultures under various conditions. This introduces consider-
+able variability, as cells within tissues tend to be densely packed and spatially
+organized, whereas cells in culture are often sparsely distributed and randomly
+positioned. Second, the choice of staining methods, such as Jenner-Giemsa in
+brightfield microscopy or the utilization of specific antibodies in fluorescent mi-
+croscopy, further contributes to the diversity by highlighting different cellular
+structures or proteins. Third, the use of different microscope types, such as
+brightfield, fluorescent, phase-contrast (PC), and differential interference con-
+trast (DIC), introduces substantial differences in image characteristics, textures,
+and associated artifacts. Fourth, cell morphologies exhibit substantial variations
+across different cell types. While most cells tend to have a round shape, certain
+cells may display elongated or irregular shapes.
+We curated a diverse microscopy image dataset by collecting images (and an-
+notation if available) from over 20 biology laboratories, including more than 50
+different biological experiments (Supplementary Table 1-3). This comprehensive
+dataset encompassed four common microscopy image modalities: brightfield,
+fluorescent, phase-contrast (PC), and differential interference contrast (DIC).
+The challenge garnered a large number of interest and participation, attracting
+over 400 participants from 37 different countries, reflecting the global reach and
+impact of the challenge (Fig. 2b). The training set contained a total of 1000
+images, with 300 images each in the brightfield and fluorescent categories, and
+200 images each in the PC and DIC categories (Fig. 2c). The annotated dataset
+contained 12,702 cells in brightfield images, 130,194 cells in fluorescent images,
+9,504 cells in PC images, and 16,091 cells in DIC images (Fig. 2d). Notably,
+the higher cell count in fluorescent images compared to other modalities can be
+attributed to the denser distribution of cells observed in the collected fluorescent
+images.
+Fig. 2e shows four microscopy images randomly selected from each modality
+in the training set and testing set. In order to assess the algorithm’s general-
+ization capabilities, all testing images were sourced from new biological experi-
+ments, including some that featured previously unseen tissues or cell types not
+present in the training set. The testing set consisted of 120 brightfield images,
+122 fluorescent images, 120 phase-contrast (PC) images, and 60 differential in-
+terference contrast (DIC) images (Fig. 2f). These quantities were determined
+based on the available images collected for the challenge. The number of cells
+in the testing set was comparable to or greater than that of the training set
+(Fig. 2g). Additionally, the fluorescent image subset of the testing set included
+two whole-slide images (WSIs), which served the purpose of evaluating the al-
+gorithms’ ability in handling large-scale imaging datasets.
+In comparison to previous datasets utilized in cell segmentation challenges [17,
+33] and nucleus segmentation challenges [3,14], our dataset exhibits substantially
+enhanced diversity and encompasses a larger number of labeled cells. This exten-
+sive dataset serves as a fertile ground for fostering the development of advanced
+8
+cell segmentation algorithms, enabling researchers to explore and innovate in
+the field.
+Algorithm overview: the Transformer-based algorithm achieved
+superior performance
+All algorithms in this challenge employed deep learning-based approaches, a
+prevailing trend considering the remarkable performance achieved in various
+specific cell segmentation tasks [10, 16, 33], as well as in recent generalist cell
+segmentation algorithms [8, 35]. Existing algorithms predominantly relied on
+Convolutional Neural Networks (CNNs) such as U-Net [12] and DeepLab [6].
+However, it is worth noting that these CNN-based cell segmentation models ex-
+hibited limited generalization capability when confronted with the task of seg-
+menting diverse images without additional human intervention, such as manual
+selection of channels or model fine-tuning, as demonstrated in the following
+sections.
+In contrast, Transformers [45], a new type of deep learning network integrat-
+ing attention mechanisms for feature extraction, have exhibited robust perfor-
+mance and generalization capabilities across various computer vision tasks [11,
+31]. However, the potential of Transformers in biological image analysis remains
+relatively unexplored [32]. Distinguished from existing benchmarks [3, 33], our
+challenge provided a significantly larger and more diverse microscopy image
+dataset. Leveraging this unprecedented dataset and a meticulously designed
+benchmark, Transformer-based deep learning models emerged as exceptional
+algorithms and achieved notably superior performance.
+Best-performing algorithm. Lee et al. [25] (T1-osilab) proposed a Transformer-
+based framework to harmonize model-centric and data-centric approaches. The
+model architecture used SegFormer [48] and multiscale attention network [13]
+as the encoder and decoder. The SegFormer encoder was a hierarchical Trans-
+former, enabling the extraction of both coarse and fine-grained features. The
+decoder contained position-wise attention blocks and multiscale fusion atten-
+tion blocks for feature map fusion. The model output comprised two separate
+heads for cell recognition and distinction, originally proposed in [41]. The model
+underwent a two-step training process. It was first pre-trained on public mi-
+croscopy images and then fine-tuned on the challenge dataset with cell-aware
+data augmentation. Additionally, cell memory reply [5], concatenating the im-
+ages from the pre-training and fine-tuning datasets in each mini-batch, was used
+to avoid catastrophic forgetting during fine-tuning (Methods).
+Second-best-performing algorithm. Lou et al. [30] (T2-sribdmed) first
+divided the images into four distinct categories based on low-level image fea-
+tures (e.g., intensities) in an unsupervised way. Then, class-wise cell segmen-
+tation models were trained for each category. The model employed U-Net-like
+architecture where ConvNeXT [29] was used as the building blocks. To address
+the diverse cell morphologies, two distinct decoder heads were employed. One
+decoder predicted the cell distance map and semantic map, effectively segment-
+ing round-shaped cells, while the other decoder predicted the cell gradient map
+9
+to handle cells with irregular shapes. The training process involved pre-training
+the model on the entire dataset, followed by fine-tuning on each of the four
+categories, resulting in the creation of four models. During inference, the im-
+age was initially classified into one of the four categories, and subsequently, the
+corresponding model was used to perform the segmentation process (Methods).
+Third-best-performing algorithm. Upschulte et al. [44] (T3-cells) de-
+signed an uncertainty-aware contour proposal network, employing ResNeXt-
+101 [49] to extract multiscale features from images, which were then processed
+through four decoder heads. A classification head identified potential cell loca-
+tions, while a contour regression head predicted sparse cell contours. To further
+improve accuracy, a refinement regression head was employed to revise the pixels
+within the cell contour. In addition, they incorporated an uncertainty head to
+estimate prediction confidence, which played a crucial role in the non-maximum
+suppression post-processing. This incorporation of uncertainty information ef-
+fectively facilitated the removal of redundant contour proposals and enhanced
+segmentation accuracy (Methods).
+Table 1: Characteristics of top three best-performing algorithms in pre-
+processing, data augmentation, network architecture, and post-processing. Ab-
+breviation: Intensity Normalization (IN), Patch Sampling (PS), Intensity and
+Spatial data augmentation (IS), External Datasets (ED), Unlabeled Data (UD),
+Non-Maximum Suppression (NMS), Test-time Augmentation (TTA). ‘-’ denotes
+it is not used.
+Team
+Pre-processing Data Augmentation Network Architecture
+Post-processing
+IN PS IS ED UD Others Encoder Backbone Decoder Heads
+T1
+osilab
+[25]
+✓ ✓ ✓ ✓ -
+Cell-wise intensity
+perturbation;
+Boundary exclusion;
+Oversample
+minor modality;
+SegFormer
+Cell probability head;
+Gradient fields
+regression head;
+Gradient tracking;
+Exclud small cells;
+Fill holes;
+TTA;
+T2
+sribdmed
+[30]
+✓ ✓ ✓ ✓ ✓ - ConvNeXt
+Cell probability head;
+Radial distance head;
+Gradient fields
+regression head;
+NMS;
+Watershed;
+T3
+cells
+[44]
+✓ ✓ ✓ ✓ ✓ Cell-aware rescaling ResNeXt-101
+Classification head;
+Contour
+regression head;
+Local refinement
+regression head;
+Boundary uncertainty
+estimation head;
+NMS;
+Convert contours
+to masks;
+Region growing;
+Other strategies. Table 1 summarizes the strategies employed by the
+top three teams. Given the considerable variation in image intensity and size
+across different modalities, all these teams adopted intensity normalization tech-
+niques (e.g., scaling the intensity to [0, 255]) during pre-processing and opted
+for patch-based sampling for model training. To enhance the model general-
+ization ability and mitigate the risk of overfitting, diverse data augmentation
+methods were utilized. In addition to using external datasets, teams T2 and
+T3 leveraged the unlabeled data for model pre-training. Despite the common
+adoption of an encoder-decoder framework to construct networks, the top teams
+showcased variations in their choice of backbone networks and decoder heads.
+Consequently, the corresponding post-processing methods exhibited diversity.
+10
+Figure 3: Evaluation results of 28 algorithms on the holdout testing
+set. a, Dot and box plot of the F1 scores on the testing set (n=422 independent
+images). The box plots display descriptive statistics across all testing cases, with
+the median value represented by the horizontal line within the box, the lower
+and upper quartiles delineating the borders of the box, and the vertical black
+lines indicating the 1.5 interquartile range. b, The top algorithms achieve a
+good trade-off between segmentation accuracy (y-axis) and efficiency (x-axis).
+The circle size is proportional to GPU memory consumption. c, Pairwise signif-
+icant test results (one-sided Wilcoxon signed rank test) show that the winning
+algorithm is significantly better than the other algorithms. d, Blob plot for
+visualizing ranking stability based on bootstrap sampling. The median area of
+each blob is proportional to the relative frequency of achieved ranks across 1000
+bootstrap samples. The median rank for each algorithm is indicated by a black
+cross. 95% bootstrap intervals across bootstrap samples are indicated by black
+lines. e, The winning algorithm holds the first place across five different ranking
+schemes. f, The high Kendall’s tau scores indicate that the ranking results are
+stable. The volin plot shows descriptive statistics with the median value repre-
+sented by the horizontal solid line within the box, the mean value represented by
+the horizontal dashed line the lower and upper quartiles delineating the borders
+of the box, and the vertical black lines indicating the 1.5 interquartile range.
+11
+Next, we present the quantitative results of the 28 algorithms on the holdout
+testing set. Fig. 3a (Supplementary Table 4) shows a comparative view of F1
+scores across 28 algorithms on the testing set. The scores are presented in the
+form of a dot and box plot, offering insights into both their central tendency
+and dispersion of the scores. The top three algorithms surpass other algorithms
+by a clear margin, resulting in median F1 scores of 89.7% (interquartile range
+(IQR): 84.1-94.8%), 84.5% (IQR: 70.6-92.3%), and 84.4% (IQR: 77.4-91.1%),
+respectively. Of particular note is the performance of the winning algorithm
+(T1-osilab). It stands apart not merely for its superior median F1 score, but
+also for the reduced number of outliers in its score distribution, suggesting a
+heightened level of robustness in its performance.
+The bubble plot (Fig. 3b) presents the median F1 score, running time, and
+the maximum GPU memory consumption of 28 algorithms, which can provide
+insights into the trade-off between algorithm accuracy and efficiency. Most al-
+gorithms optimized the efficiency, enabling them to finish the inference within
+13s. It is essential to mention that this time metric also included the Docker
+starting time, hence the actual inference time is considerably shorter. For in-
+stance, the best-performing algorithm (T1-osilab) achieved an inference time
+of approximately 2 seconds for an image size of 1000 × 1000. Additionally,
+the median maximum GPU memory consumption was 3099MB (approximately
+$500), suggesting that these algorithms are affordable for practical deployment.
+This favorable combination of accuracy and efficiency makes them well-suited
+for real-world applications in biological image analysis.
+We also performed a statistical significance analysis for the 28 algorithms
+(Fig. 3c). Each team was compared with the other teams based on the one-
+sided Wilcoxon signed rank test. Yellow shading indicates that the F1 scores of
+the algorithm on the x-axis are significantly superior (p < 0.05) to those from
+the algorithm on the y-axis, while blue shading indicates no significant difference
+between the two algorithms. The winning algorithm is significantly better than
+all the others. The 2nd algorithm and the 3rd algorithm obtain comparable
+performances with no significant differences, but they are significantly superior
+to other teams.
+Furthermore, we analyzed the ranking stability based on bootstrap sampling
+(1000 times). The results are visualized by blob plot (Fig. 3d). The blob area
+is proportional to the relative frequency of achieved ranks across the bootstrap
+samples and the median rank for each algorithm is indicated by a black cross.
+The winning algorithm has a blob area of 100%, indicating that it outperforms
+other algorithms in all the bootstrap samples. The 2nd and 3rd best-performing
+algorithms still obtain better rank than other algorithms with a clear gap while
+the 2nd best-performing algorithm has a lower median rank than the 3rd best-
+performing algorithm. Moreover, we compared the ranks of the 28 algorithms
+based on different ranking schemes (Fig. 3e): median-then-rank, mean-then-
+rank, rank-then-median, statistical significance test-based ranking, and rank-
+then-mean (Methods). The winning algorithm consistently ranks first place
+across all the ranking schemes, while most other teams have fluctuations in
+terms of the rank.
+12
+Finally, we analyzed the ranking stability of the employed metrics. The
+ranking list based on the full testing set is pairwise compared with the ranking
+lists based on the individual sample in the 1000 bootstrap samples. Kendall’s
+tau correlation is computed as a quantitative metric (Fig. 3f, Extended Data Fig.
+2). It can be found that Kendall’s τ scores are very close to 1 for both F1 scores
+and running time, indicating a high degree of ranking agreement. Additionally,
+the compact distributions of these scores further confirm the stability of the
+ranking results with respect to sampling variability. These findings provide
+robust evidence that the obtained rankings are highly consistent and reliable
+across different samples.
+The best-performing algorithms outperform state-of-the-
+art cell segmentation algorithms
+In order to demonstrate the advancement of the winning algorithm beyond the
+state-of-the-art (SOTA) in cell segmentation, we conducted a comparative anal-
+ysis involving the top three algorithms from our challenge, the leading algorithm
+KIT-GE [39] from the CTC cell segmentation task, and two widely recognized
+pre-trained generalist models, Cellpose [41] and Omnipose [8]. The comparisons
+also included model variants of Cellpose and Omnipose that were trained from
+scratch on our challenge dataset. The aim was to determine if the performance
+improvement mainly resulted from the training set. Recognizing the impor-
+tance of transfer learning-based algorithms in achieving a universal solution, we
+further collected a new external testing set with 157 diverse yeast and bacte-
+ria cell images (Methods, Supplementary Table 4) to thoroughly compare the
+top three algorithms with the fine-tuned Cellpose (namely, Cellpose 2.0 [35])
+and Omnipose models as well. For both Cellpose and Omnipose, we used the
+“cyto2” model checkpoints, recognized for their exceptional generalizability, as
+the pretrained model and the foundation for further fine-tuning.
+Fig. 4a (Supplementary Table 6) illustrates the F1 scores of these eight
+methods on the testing set, revealing that the top three best-performing al-
+gorithms achieved significantly higher accuracy than the existing SOTA algo-
+rithms. Specifically, The T1 algorithms achieved a median F1 score of 89.7%
+(IQR: 36.7-82.4%), surpassing the KIT-GE, Cellpose-pretrain, Cellpose-scratch,
+Omnipose-pretrain, and Omnipose-scratch by 49.9%, 24.4%, 35.4%, 58.9% and
+48.7%, respectively.
+Fig. 4b presents the results on the brightfield images, where the top two best-
+performing algorithms remained at the forefront, achieving median F1 scores
+of 91.4% (IQR: 88.0-94.9%) and 91.0% (IQR: 86.1-93.8%), respectively. The
+Cellpose-finetune model exhibited comparable performance to the third-best-
+performing algorithm, achieving a significant improvement of 16.6% in median
+F1 score over the Cellpose-pretrain model, as anticipated due to its training
+on the challenge dataset. Fig. 4c shows the results on the fluorescent images,
+where the third best-performing algorithm outperformed others with a median
+F1 score of 80.8% (IQR: 71.6-91.5%), followed by the best-performing algorithm
+and the Cellpose-pretrain model. However, the F1 score of Cellpose-scratch and
+13
+Figure 4: Quantitative and qualitative comparison between the top
+three algorithms and state-of-the-art generalist cell segmentation al-
+gorithms: KIT-GE (top solution in the segmentation benchmark of
+the cell tracking challenge), Cellpose, Omnipose, and their variants
+under different training strategies. Dot and box plot of the F1 scores on
+the a, whole testing test (n=422 independent images); b, brightfield images
+(n=120 independent images); c, fluorescent images (n=122 independent im-
+ages); d, phase-contrast images (n=120 independent images); e, DIC images
+(n=60 independent images). The box plots display descriptive statistics with
+the median value represented by the horizontal line within the box, the lower
+and upper quartiles delineating the borders of the box, and the vertical black
+lines indicating the 1.5 interquartile range. f, Example segmentation results of
+the four microscopy image modalities: brightfield, fluorescent, phase-contrast,
+and DIC images (from top to bottom). g, Quantitative comparison on the post-
+challenge testing set (N=157). The box plot shows descriptive statistics across
+the post-challenge testing cases, with the median value represented by the hori-
+zontal line within the box, the lower and upper quartiles delineating the borders
+of the box, and the vertical black lines indicating the 1.5 interquartile range.
+Cellpose-pretrain: Cellpose pretrained model (“cyto2”). Cellpose-scratch: Cell-
+pose model trained from scratch on the challenge dataset. Cellpose-finetune:
+Cellpose fine-tuned model on the challenge dataset. Omnipose-pretrain: Omni-
+pose pretrained model (“cyto2”). Omnipose-scratch: Omnipose model trained
+from scratch on the challenge dataset. Omnipose-finetune: Omnipose fine-tuned
+model on the challenge dataset.
+14
+Omnipose-scratch declined substantially by 44.1% and 7.4%, respectively. This
+decrease can be attributed to the testing images being from new cell types not
+present in the training set.
+In Fig. 4d, the results for PC images demonstrated that the top three best-
+performing algorithms maintained their superiority in this category, achieving
+median F1 scores of 93.6% (IQR: 87.9-96.4%), 88.8% (77.7-96.4%), and 90.3%
+(84.3-95.0%), respectively. The CTC challenge’s top-performing segmentation
+algorithm, KIT-GE, excelled in PC images due to its design for label-free im-
+ages and the relatively simple segmentation of round-shaped cells. Fig. 4e shows
+the results on DIC images with the top three best-performing algorithms once
+again achieving the highest performance, achieving median F1 scores of 86.8%
+(IQR: 83.5-88.0%), 75.0% (IQR: 68.9-78.1%), and 80.3% (77.2-85.1%), respec-
+tively. While Omnipose-scratch yielded the best performance among the SOTA
+methods with a median F1 score of 43.4% (IQR: 33.1-60.9%), it still fell signifi-
+cantly behind the top three best-performing methods. Conversely, KIT-GE and
+Cellpose struggled in this category, because the DIC testing images were from
+new biological experiments and exhibited very low contrast.
+We further visualized segmentation examples of the seven algorithms to
+gain insights into their characteristics (Fig 4f, Extended Data Fig. 1). The
+top three best-performing algorithms demonstrated relatively robust results,
+with the best-performing algorithm (T1-osilab) displaying exceptional accuracy
+across diverse microscope types, cell types, and image contrasts. Notably, KIT-
+GE exhibited better performance on phase-contrast images than stained im-
+ages, as it was designed based on a label-free challenge dataset. Nevertheless,
+KIT-GE struggled to segment other images from new biological experiments,
+indicating limited generalization ability in this context. The Cellpose models
+outperformed Omnipose models on most images, except for DIC images featur-
+ing numerous small objects with low contrasts. Additionally, Cellpose-scratch
+model surpassed the Cellpose-pretrain on brightfield images, exhibiting fewer
+segmentation errors. However, its performance decreased on other modalities
+that contained previously unseen images, leading to an increased number of
+missed cells in the segmentation results.
+Finally, we conducted a post-challenge analysis by evaluating the top three
+algorithms, KIT-GE, and three variants each of Cellpose and Omnipose models
+(pre-trained, trained from scratch, and fine-tuned by transfer learning) using
+a new testing set comprising unseen images (Methods). As shown in Fig. 4g
+(Supplementary Table 7, Fig. 2), the top three algorithms outperformed others,
+achieving median F1 scores of 95.0% (IQR: 93.0-97.9%), 88.7% (IQR: 72.1-
+93.9%), and 93.3% (IQR: 83.7-96.7%), respectively. Notably, the fine-tuned
+Cellpose and Omnipose models surpassed their scratch-trained counterparts by
+12.2% and 11.7%, respectively, demonstrating the value of previously learned
+features in new learning contexts. However, their performances were still lower
+than the original pre-trained models. This discrepancy is largely attributed to
+the testing images originating from new sources, leading to a case of catastrophic
+forgetting during the fine-tuning process, a common phenomenon in transfer
+learning [9, 36].
+15
+Discussion
+The primary and arguably most notable observation in this challenge is the un-
+equivocal superiority of the Transformer-based algorithm, which exhibited sig-
+nificantly enhanced performance compared to existing SOTA cell segmentation
+algorithms. Transformers offer several unique advantages compared to CNNs.
+First, Transformers [45] use self-attention mechanisms that can capture global
+context and long-range dependencies in images, while CNNs usually process
+local image patches. Second, Transformers have a larger model capacity than
+CNNs [11], enabling them to learn intricate patterns and model nuanced rela-
+tionships in images, which are essential for accurate cell segmentation. Third,
+Transformers excel in transfer learning settings, allowing the model to pre-train
+on large datasets and subsequently fine-tuned on specific downstream tasks or
+new datasets with limited annotations. Notably, this effective strategy was also
+successfully adopted by the winning algorithm.
+The winning algorithm demonstrated a remarkable level of superiority com-
+pared to the leading algorithm from the CTC challenge, even after the latter was
+retrained on our dataset. This notable improvement can be attributed to the
+unparalleled diversity of the dataset. Unlike the CTC challenge dataset, which
+only comprised label-free images, our challenge dataset encompassed both la-
+beled and label-free images. Furthermore, our challenge focused on universal
+segmentation algorithms, while the top-performing teams of the CTC challenge
+developed tailored models for each dataset [21,37]. This fundamental difference
+in strategy likely contributed to the substantial performance gap.
+In addition to the Transformer-based architecture, we also identified sev-
+eral useful strategies for achieving top performance. First, different from the
+typical detection-then-segmentation paradigm [18], multi-head outputs were em-
+ployed by most of the top algorithms [25, 30, 44], which converted the instance
+segmentation task into distance map regression tasks and a cell foreground se-
+mantic segmentation task, followed by post-processing to merge the output as
+instance labels. This approach was conclusively demonstrated to be superior to
+the conventional detection-then-segmentation paradigm in this challenge. An-
+other crucial aspect was the adoption of diverse and robust data augmentation
+techniques, which is important to improve the model generalization ability and
+reduce overfitting. In addition to commonly used global intensity augmenta-
+tions (e.g., scaling, noise addition, and blurring) and spatial augmentations
+(e.g., rotation, zooming, flipping), participants introduced innovative augmen-
+tation methods. For example, Lee et al. [25] employed cell-wise random per-
+turbations in image intensity, while Li et al. [46] used Mosaic data augmen-
+tation [1], enabling the model to learn object identification at varying scales.
+Moreover, employing efficient backbone networks, such as SegFormer [48] and
+ConvNext [29], offered a favorable accuracy-efficiency trade-off. The winning
+algorithm also demonstrated that the slide-window-based method was an effi-
+cient strategy for scalable inference (Supplementary Table 8). Specifically, the
+input image was partitioned into multiple smaller patches, and their predictions
+were subsequently stitched together to form the final label map. This method
+16
+proved particularly crucial for whole-slide image segmentation, considering the
+inherent limitations of RAM and GPU memory in real practice.
+Additionally, all the top three teams explored the potential of leveraging the
+unlabeled images to improve the segmentation performance. Specifically, T1-
+osilab [25] employed consistency regularization [23] to match the algorithm’s
+predictions on the clean and degraded unlabeled images and introduced an
+additional head module to reconstruct the unlabeled images [7]. Both T1-
+osilab [25] and T2-sribdmed [30] investigated pseudo-label learning, generating
+pseudo labels for unlabeled images using trained models, followed by training
+the network with both pseudo labels and ground-truth annotations. T3-cells [44]
+implemented the uncertainty-aware Listen2Student mechanism [28] to train a
+student network with low-uncertainty pseudo labels. However, despite these
+joint efforts, none of the employed methods demonstrated a notable enhance-
+ment in segmentation performance. Thus, it remains an open question how to
+effectively use unlabeled data to boost cell segmentation performance.
+Furthermore, we made a noteworthy observation concerning the commonly
+employed transfer learning algorithm, which exhibited a phenomenon known
+as catastrophic forgetting [9]. The original Cellpose and Omnipose generalist
+models, pre-trained on a diverse array of microscopy images, demonstrated the
+ability to generalize to a portion of the unseen testing images. However, their
+fine-tuned counterparts, exhibited a notable performance degradation, as they
+could only segment images present in the training set, while losing previously
+learned capability to handle unseen images. The winning algorithm addressed
+this issue by implementing a simple yet effective strategy known as cell mem-
+ory replay [5], aiming to re-learn the existing data during fine-tuning. More
+specifically, the fine-tuning procedure involved combining images from both the
+existing dataset and the new dataset as a mini-batch for training the model,
+allowing the algorithm to retain its competence in handling both known and
+novel images.
+To promote the widespread applicability of the new SOTA algorithms, all
+top-performing teams have made their algorithms publicly available on GitHub,
+complete with comprehensive preprocessing, training, and testing code. How-
+ever, a critical challenge remains in bridging the gap between these advanced
+algorithms and their seamless integration into daily biological practice, as it of-
+ten demands a basic level of computational expertise to apply these algorithms
+to new images successfully. To bridge this gap, we invited the top three best-
+performing teams to integrate their algorithms into Napari [40], an open-source
+interface specifically designed for user-friendly biological image visualization and
+analysis. In this way, users gain convenient access to these high-performing algo-
+rithms, enabling them to effortlessly apply the segmentation techniques to their
+own images without necessitating additional coding. Furthermore, to facilitate
+even greater accessibility and ease of use, the algorithm Docker containers were
+thoughtfully released. This strategic move empowers users to perform batch
+image segmentation with utmost simplicity, as a single-line command suffices to
+initiate the process.
+These new cell segmentation algorithms have many potential applications
+17
+in various biological tasks. For example, cell segmentation in mass cytometry
+imaging, as demonstrated in Jackson, Hartland W., et al. [22], was pivotal in
+characterizing cellular phenotypes in breast tumor tissues. These phenotypes,
+aligning closely with pathologist-assigned tumor grades, revealed complex mul-
+ticellular structures. Similarly, cell segmentation played a crucial role in quanti-
+fying molecules at a single-cell level, as seen in the work of Capolupo, Laura, et
+al. [4], leading to the discovery of novel regulatory mechanisms in dermal fibrob-
+lasts. Additionally, the application of cell segmentation in disease progression
+studies, such as those by Risom, Tyler et al. [38], has been instrumental in
+characterizing cancer microenvironments in MIBO-TOF imaging of tissue mi-
+croarrays.
+This work has certain limitations. While the challenge dataset was indeed
+diverse, it was confined to 2D microscopy images due to the available datasets.
+However, three-dimensional (3D) microscopy images are becoming increasingly
+prevalent [50], which pose new segmentation challenges, such as the large-scale
+volume and anisotropic resolutions. Additionally, while the integration of Na-
+pari cell segmentation interfaces has improved accessibility for biologists, these
+algorithms currently do not support interactive feedback from users. Further-
+more, the scope of the challenge was restricted to segmentation tasks, omitting
+classification tasks. Future endeavors should aim to broaden the benchmark to
+include more complex 3D images, coupled with classification tasks. There is
+also a compelling need to develop a biologist-in-the-loop system, enabling more
+effective collaboration between algorithms and human experts.
+In conclusion, the challenge results present a successful proof of concept of
+generalist cell segmentation algorithms, benefiting from the collective expertise
+of both biological imaging and machine learning experts. The Transformer-
+based algorithm surpassed previous SOTA methods by a large margin, which
+can efficiently generate accurate cell contours on a wide range of microscopy
+images without user intervention. Furthermore, the top algorithms have been
+made open-source and seamlessly integrated into user-friendly interfaces. This
+integration holds great potential for accelerating microscopy image analysis
+throughput and fostering new discoveries in quantitative biological research.
+We aim to establish this challenge as a sustainable benchmark platform and we
+enthusiastically welcome contributions of various new data to expand the data
+diversity, paving the way for continuous advancement in this vital field.
+Acknowledgements
+This work was supported by the Natural Sciences and Engineering Research
+Council of Canada (NSERC, RGPIN-2020-06189 and DGECR-2020-00294) and
+CIFAR AI Chair programs. This research was enabled in part by computing re-
+sources provided by the Digital Research Alliance of Canada. We thank Patrick
+Byrne, Maria Kost-Alimova, Shantanu Singh, and Anne E. Carpenter for con-
+tributing U2OS and adipocyte images. We thank Dr. Andrea J. Radtke and
+Dr. Ronald Germain for contributing adenoid and tonsil whole-slide fluorescent
+images. We thank Sweta Banerjee for providing multiple myeloma plasma cell
+18
+annotations in stained brightfield images. The platelet differential interference
+contrast images collected by Carly Kempster and Alice Pollitt were supported by
+the British Heart Foundation/NC3Rs (NC/S001441/1) Grant. Anubha Gupta
+would like to thank the Department of Science and Technology, Govt. of In-
+dia for the SERB-POWER fellowship (Grant No.: SPF/2021/000209) and the
+Infosys Centre for AI, IIIT-Delhi for the financial support to run this chal-
+lenge. ML, VG, MS, SJR were supported by SNSF grants CRSK-3 190526 and
+310030 204938 awarded to SJR. E. Upschulte and T. Dickscheid received fund-
+ing from Priority Program 2041 (SPP 2041) “Computational Connectomics”
+of the German Research Foundation (DFG), and the Helmholtz Association’s
+Initiative and Networking Fund through the Helmholtz International BigBrain
+Analytics and Learning Laboratory (HIBALL) under the Helmholtz Interna-
+tional Lab grant agreement InterLabs-0015. The authors gratefully acknowledge
+the computing time granted through JARA on the supercomputer JURECA
+at Forschungszentrum Jülich. We also thank the grand-challenge platform for
+hosting the competition.
+Author Contributions Statement
+J.M. conceived and designed the analysis, collected and cleaned the data, con-
+tributed analysis tools, managed challenge registration and evaluation, per-
+formed the analysis, wrote the initial manuscript, and revised the manuscript;
+R.X. conceived and designed the analysis, managed challenge registration and
+evaluation, and revised the manuscript; S.A., C.G., A.G., R.G., S.G., and Y.Z.
+conceived and designed the analysis, cleaned data, contributed labeled images,
+managed challenge registration and evaluation, performed the analysis, and re-
+vised the manuscript. G.L., J.K., W.L., H.L., E.U., and T.D. participated in
+the challenge, developed the top-three algorithms, and made the code public
+available; J.G.A., Y.W., L.H., X.Y. cleaned data, contributed labeled images,
+and managed challenge registration and evaluation; M.L., V.G., M.S., S.J.R.,
+C.K., A.P., L.E., T.M. J.M.M., J.-N.E., contributed new labeled data the the
+competition. W.L., Z.L., X.C., and B.B. participated in the challenge, devel-
+oped algorithms, and made the code public available; N.F.G., D.V.V., E.W.,
+B.A.C., and O.B contributed public or unlabeled data to the competition. T.C.
+managed challenge registration and evaluation. G.D.B. and B.W. conceived and
+designed the analysis, wrote and revised the manuscript.
+Competing Interests Statement
+Song Gu is employed by Nanjing Anke Medical Technology Co., Ltd. Jan Moritz
+Middeke and Jan-Niklas Eckardt are co-owner of Cancilico. David Van Valen
+is a co-founder and Chief Scientist of Barrier Biosciences and holds equity in
+the company. Oscar Brück declares the following competing financial interests:
+consultancy fees from Novartis, Sanofi, and Amgen, outside the submitted work;
+research grants from Pfizer and Gilead Sciences, outside the submitted work;
+19
+stock ownership (Hematoscope Ltd), outside the submitted work. All other
+authors have no competing interests.
+References
+[1] Alexey Bochkovskiy, Chien-Yao Wang, and Hong-Yuan Mark Liao.
+Yolov4: Optimal speed and accuracy of object detection. arXiv preprint
+arXiv:2004.10934, 2020.
+[2] David Bunk, Julian Moriasy, Felix Thoma, Christopher Jakubke, Christof
+Osman, and David Hörl. Yeastmate: neural network-assisted segmentation
+of mating and budding events in saccharomyces cerevisiae. Bioinformatics,
+38(9):2667–2669, 2022.
+[3] Juan C Caicedo, Allen Goodman, Kyle W Karhohs, Beth A Cimini,
+Jeanelle Ackerman, Marzieh Haghighi, CherKeng Heng, Tim Becker, Minh
+Doan, Claire McQuin, et al. Nucleus segmentation across imaging exper-
+iments: the 2018 data science bowl. Nature Methods, 16(12):1247–1253,
+2019.
+[4] Laura Capolupo, Irina Khven, Alex R. Lederer, Luigi Mazzeo, Galina
+Glousker, Sylvia Ho, Francesco Russo, Jonathan Paz Montoya, Dhaka R.
+Bhandari, Andrew P. Bowman, Shane R. Ellis, Romain Guiet, Olivier
+Burri, Johanna Detzner, Johannes Muthing, Krisztian Homicsko, François
+Kuonen, Michel Gilliet, Bernhard Spengler, Ron M. A. Heeren, G. Paolo
+Dotto, Gioele La Manno, and Giovanni D’Angelo. Sphingolipids control
+dermal fibroblast heterogeneity. Science, 376(6590):eabh1623, 2022.
+[5] Arslan Chaudhry, Albert Gordo, Puneet Dokania, Philip Torr, and David
+Lopez-Paz. Using hindsight to anchor past knowledge in continual learning.
+In Proceedings of the AAAI Conference on Artificial Intelligence, 35:6993–
+7001, 2021.
+[6] Liang-Chieh Chen, George Papandreou, Iasonas Kokkinos, Kevin Murphy,
+and Alan L Yuille. Deeplab: Semantic image segmentation with deep con-
+volutional nets, atrous convolution, and fully connected crfs. IEEE Trans-
+actions on Pattern Analysis and Machine Intelligence, 40(4):834–848, 2017.
+[7] Shuai Chen, Gerda Bortsova, Antonio Garćıa-Uceda Juárez, Gijs Van Tul-
+der, and Marleen De Bruijne. Multi-task attention-based semi-supervised
+learning for medical image segmentation. In Medical Image Computing and
+Computer Assisted Intervention, pages 457–465, 2019.
+[8] Kevin J Cutler, Carsen Stringer, Teresa W Lo, Luca Rappez, Nicholas
+Stroustrup, S Brook Peterson, Paul A Wiggins, and Joseph D Mougous.
+Omnipose: a high-precision morphology-independent solution for bacterial
+cell segmentation. Nature Methods, 19(11):1438–1448, 2022.
+20
+[9] Matthias De Lange, Rahaf Aljundi, Marc Masana, Sarah Parisot, Xu Jia,
+Aleš Leonardis, Gregory Slabaugh, and Tinne Tuytelaars. A continual
+learning survey: Defying forgetting in classification tasks. IEEE Trans-
+actions on Pattern Analysis and Machine Intelligence, 44(7):3366–3385,
+2021.
+[10] Nicola Dietler, Matthias Minder, Vojislav Gligorovski, Augoustina Maria
+Economou, Denis Alain Henri Lucien Joly, Ahmad Sadeghi, Chun
+Hei Michael Chan, Mateusz Koziński, Martin Weigert, Anne-Florence Bit-
+bol, et al. A convolutional neural network segments yeast microscopy im-
+ages with high accuracy. Nature Communications, 11(1):1–8, 2020.
+[11] Alexey Dosovitskiy, Lucas Beyer, Alexander Kolesnikov, Dirk Weissenborn,
+Xiaohua Zhai, Thomas Unterthiner, Mostafa Dehghani, Matthias Min-
+derer, Georg Heigold, Sylvain Gelly, et al. An image is worth 16x16 words:
+Transformers for image recognition at scale. In International Conference
+on Learning Representations, 2020.
+[12] Thorsten Falk, Dominic Mai, Robert Bensch, Özgün Çiçek, Ahmed Ab-
+dulkadir, Yassine Marrakchi, Anton Böhm, Jan Deubner, Zoe Jäckel,
+Katharina Seiwald, et al. U-net: deep learning for cell counting, detec-
+tion, and morphometry. Nature Methods, 16(1):67–70, 2019.
+[13] Tongle Fan, Guanglei Wang, Yan Li, and Hongrui Wang. Ma-net: A multi-
+scale attention network for liver and tumor segmentation. IEEE Access,
+8:179656–179665, 2020.
+[14] Simon Graham, Quoc Dang Vu, Mostafa Jahanifar, Martin Weigert, Uwe
+Schmidt, Wenhua Zhang, Jun Zhang, Sen Yang, Jinxi Xiang, Xiyue
+Wang, Josef Lorenz Rumberger, Elias Baumann, Peter Hirsch, Lihao Liu,
+Chenyang Hong, Angelica I. Aviles-Rivero, Ayushi Jain, Heeyoung Ahn,
+Yiyu Hong, Hussam Azzuni, Min Xu, Mohammad Yaqub, Marie-Claire
+Blache, Benôıt Piégu, Bertrand Vernay, Tim Scherr, Moritz Böhland,
+Katharina Löffler, Jiachen Li, Weiqin Ying, Chixin Wang, David Snead,
+Shan E. Ahmed Raza, Fayyaz Minhas, and Nasir M. Rajpoot. Conic chal-
+lenge: Pushing the frontiers of nuclear detection, segmentation, classifica-
+tion and counting. Medical Image Analysis, 92:103047, 2024.
+[15] Simon Graham, Quoc Dang Vu, Shan E Ahmed Raza, Ayesha Azam,
+Yee Wah Tsang, Jin Tae Kwak, and Nasir Rajpoot. Hover-net: Simul-
+taneous segmentation and classification of nuclei in multi-tissue histology
+images. Medical Image Analysis, 58:101563, 2019.
+[16] Noah F Greenwald, Geneva Miller, Erick Moen, Alex Kong, Adam Kagel,
+Thomas Dougherty, Christine Camacho Fullaway, Brianna J McIntosh,
+Ke Xuan Leow, Morgan Sarah Schwartz, et al. Whole-cell segmentation of
+tissue images with human-level performance using large-scale data annota-
+tion and deep learning. Nature Biotechnology, pages 1–11, 2021.
+21
+[17] Anubha Gupta, Shiv Gehlot, Shubham Goswami, Sachin Motwani, Ritu
+Gupta, Álvaro Garćıa Faura, Dejan Štepec, Tomaž Martinčič, Reza Azad,
+Dorit Merhof, et al. Segpc-2021: A challenge & dataset on segmentation
+of multiple myeloma plasma cells from microscopic images. Medical Image
+Analysis, 83:102677, 2023.
+[18] Kaiming He, Georgia Gkioxari, Piotr Dollár, and Ross Girshick. Mask r-
+cnn. In Proceedings of the IEEE International Conference on Computer
+Vision, pages 2961–2969, 2017.
+[19] Dominik Hirling, Ervin Tasnadi, Juan Caicedo, Maria V Caroprese, Rickard
+Sjögren, Marc Aubreville, Krisztian Koos, and Peter Horvath. Segmenta-
+tion metric misinterpretations in bioimage analysis. Nature Methods, pages
+1–4, 2023.
+[20] Reka Hollandi, Nikita Moshkov, Lassi Paavolainen, Ervin Tasnadi, Filippo
+Piccinini, and Peter Horvath. Nucleus segmentation: towards automated
+solutions. Trends in Cell Biology, 2022.
+[21] Fabian Isensee, Paul F Jaeger, Simon AA Kohl, Jens Petersen, and Klaus H
+Maier-Hein. nnu-net: a self-configuring method for deep learning-based
+biomedical image segmentation. Nature Methods, 18(2):203–211, 2021.
+[22] Hartland W Jackson, Jana R Fischer, Vito RT Zanotelli, H Raza Ali,
+Robert Mechera, Savas D Soysal, Holger Moch, Simone Muenst, Zsuzsanna
+Varga, Walter P Weber, et al. The single-cell pathology landscape of breast
+cancer. Nature, 578(7796):615–620, 2020.
+[23] Jisoo Jeong, Seungeui Lee, Jeesoo Kim, and Nojun Kwak. Consistency-
+based semi-supervised learning for object detection. In Advances in Neural
+Information Processing Systems, volume 32, 2019.
+[24] Carly Kempster, George Butler, Elina Kuznecova, Kirk A Taylor, Neline
+Kriek, Gemma Little, Marcin A Sowa, Tanya Sage, Louise J Johnson,
+Jonathan M Gibbins, et al. Fully automated platelet differential interfer-
+ence contrast image analysis via deep learning. Scientific Reports, 12(1):1–
+13, 2022.
+[25] Gihun Lee, SangMook Kim, Joonkee Kim, and Se-Young. Yun. Mediar:
+Harmony of data-centric and model-centric for multi-modality microscopy.
+In Proceedings of The Cell Segmentation Challenge in Multi-modality High-
+Resolution Microscopy Images, volume 212, pages 1–16, 2023.
+[26] Michael Y Lee, Jacob S Bedia, Salil S Bhate, Graham L Barlow, Darci
+Phillips, Wendy J Fantl, Garry P Nolan, and Christian M Schürch. Cellseg:
+a robust, pre-trained nucleus segmentation and pixel quantification soft-
+ware for highly multiplexed fluorescence images. BMC Bioinformatics,
+23(1):1–17, 2022.
+22
+[27] Jia-Ren Lin, Shu Wang, Shannon Coy, Yu-An Chen, Clarence Yapp, Madi-
+son Tyler, Maulik K. Nariya, Cody N. Heiser, Ken S. Lau, Sandro Santa-
+gata, and Peter K. Sorger. Multiplexed 3d atlas of state transitions and
+immune interaction in colorectal cancer. Cell, 186(2):363–381, 2023.
+[28] Yen-Cheng Liu, Chih-Yao Ma, and Zsolt Kira. Unbiased teacher v2: Semi-
+supervised object detection for anchor-free and anchor-based detectors. In
+Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 9819–9828, June 2022.
+[29] Zhuang Liu, Hanzi Mao, Chao-Yuan Wu, Christoph Feichtenhofer, Trevor
+Darrell, and Saining Xie. A convnet for the 2020s. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern Recognition
+(CVPR), pages 11976–11986, 2022.
+[30] Wei Lou, Xinyi Yu, Chenyu Liu, Xiang Wan, Guanbin Li, Siqi Liu, and
+Haofeng Li. Multi-stream cell segmentation with low-level cues for multi-
+modality images. In Proceedings of The Cell Segmentation Challenge in
+Multi-modality High-Resolution Microscopy Images, volume 212, pages 1–
+10, 2023.
+[31] Jun Ma, Yuting He, Feifei Li, Lin Han, Chenyu You, and Bo Wang. Segment
+anything in medical images. Nature Communications, 15(1):654, 2024.
+[32] Jun Ma and Bo Wang. Towards foundation models of biological image
+segmentation. Nature Methods, 20(7):953–955, 2023.
+[33] Martin Maška, Vladimı́r Ulman, Pablo Delgado-Rodriguez, Estibaliz
+Gómez-de Mariscal, Tereza Nečasová, Fidel A Guerrero Peña, Tsang Ing
+Ren, Elliot M Meyerowitz, Tim Scherr, Katharina Löffler, et al. The cell
+tracking challenge: 10 years of objective benchmarking. Nature Methods,
+pages 1–11, 2023.
+[34] Diganta Misra. Mish: A self regularized non-monotonic activation function,
+2020.
+[35] Marius Pachitariu and Carsen Stringer. Cellpose 2.0: how to train your
+own model. Nature Methods, 19(12):1634–1641, 2022.
+[36] German I Parisi, Ronald Kemker, Jose L Part, Christopher Kanan, and
+Stefan Wermter. Continual lifelong learning with neural networks: A re-
+view. Neural Networks, 113:54–71, 2019.
+[37] Fidel A Guerrero Pena, Pedro D Marrero Fernandez, Paul T Tarr,
+Tsang Ing Ren, Elliot M Meyerowitz, and Alexandre Cunha. J regular-
+ization improves imbalanced multiclass segmentation. In IEEE 17th Inter-
+national Symposium on Biomedical Imaging, pages 1–5, 2020.
+23
+[38] Tyler Risom, David R Glass, Inna Averbukh, Candace C Liu, Alex Baran-
+ski, Adam Kagel, Erin F McCaffrey, Noah F Greenwald, Belen Rivero-
+Gutierrez, Siri H Strand, et al. Transition to invasive breast cancer is
+associated with progressive changes in the structure and composition of
+tumor stroma. Cell, 185(2):299–310, 2022.
+[39] Tim Scherr, Katharina Löffler, Moritz Böhland, and Ralf Mikut. Cell seg-
+mentation and tracking using cnn-based distance predictions and a graph-
+based matching strategy. PLoS One, 15(12):e0243219, 2020.
+[40] Nicholas Sofroniew, Talley Lambert, Kira Evans, Juan Nunez-Iglesias,
+Grzegorz Bokota, Philip Winston, Gonzalo Peña-Castellanos, Kevin Ya-
+mauchi, Matthias Bussonnier, Draga Doncila Pop, Ahmet Can Solak,
+Ziyang Liu, Pam Wadhwa, Alister Burt, Genevieve Buckley, Andrew Sweet,
+Lukasz Migas, Volker Hilsenstein, Lorenzo Gaifas, Jordão Bragantini,
+Jaime Rodŕıguez-Guerra, Hector Muñoz, Jeremy Freeman, Peter Boone,
+Alan Lowe, Christoph Gohlke, Loic Royer, Andrea PIERRÉ, Hagai Har-
+Gil, and Abigail McGovern. napari: a multi-dimensional image viewer for
+Python, 2022.
+[41] Carsen Stringer, Tim Wang, Michalis Michaelos, and Marius Pachitariu.
+Cellpose: a generalist algorithm for cellular segmentation. Nature Methods,
+18(1):100–106, 2021.
+[42] Nima Tajbakhsh, Laura Jeyaseelan, Qian Li, Jeffrey N Chiang, Zhihao
+Wu, and Xiaowei Ding. Embracing imperfect datasets: A review of deep
+learning solutions for medical image segmentation. Medical Image Analysis,
+63:101693, 2020.
+[43] Vladimı́r Ulman, Martin Maška, Klas EG Magnusson, Olaf Ronneberger,
+Carsten Haubold, Nathalie Harder, Pavel Matula, Petr Matula, David Svo-
+boda, Miroslav Radojevic, et al. An objective comparison of cell-tracking
+algorithms. Nature Methods, 14(12):1141–1152, 2017.
+[44] Eric Upschulte, Stefan Harmeling, Katrin Amunts, and Timo Dickscheid.
+Uncertainty-aware contour proposal networks for cell segmentation in
+multi-modality high-resolution microscopy images. In Proceedings of The
+Cell Segmentation Challenge in Multi-modality High-Resolution Microscopy
+Images, volume 212, pages 1–12, 2023.
+[45] Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones,
+Aidan N Gomez,  Lukasz Kaiser, and Illia Polosukhin. Attention is all you
+need. Advances in Neural Information Processing Systems, 30, 2017.
+[46] Li Wangkai, Li Zhaoyang, Sun Rui, Mai Huayu, Luo Naisong, Yuan Wang,
+Pan Yuwen, Xiong Guoxin, Lai Huakai, Xiong Zhiwei, and Zhang Tianzhu.
+Maunet: Modality-aware anti-ambiguity u-net for multi-modality cell seg-
+mentation. In Proceedings of The Cell Segmentation Challenge in Multi-
+modality High-Resolution Microscopy Images, volume 212 of Proceedings of
+Machine Learning Research, pages 1–12, 2023.
+24
+[47] Kaiming He, Xiangyu Zhang, Shaoqing Ren, and Jian Sun. Deep residual
+learning for image recognition. In Proceedings of the IEEE Conference on
+Computer Vision and Pattern Recognition, pages 770–778, 2016.
+[48] Enze Xie, Wenhai Wang, Zhiding Yu, Anima Anandkumar, Jose M Al-
+varez, and Ping Luo. Segformer: Simple and efficient design for semantic
+segmentation with transformers. Advances in Neural Information Process-
+ing Systems, 34, 2021.
+[49] Saining Xie, Ross Girshick, Piotr Dollár, Zhuowen Tu, and Kaiming He.
+Aggregated residual transformations for deep neural networks. In Proceed-
+ings of the IEEE Conference on Computer Vision and Pattern Recognition,
+pages 1492–1500, 2017.
+25
+Methods
+Challenge Organization
+This challenge was pre-registered in the Thirty-sixth Conference on Neural In-
+formation Processing Systems (NeurIPS) (https://neurips.cc/Conferences/
+2022/CompetitionTrack) following a peer review process conducted by the
+competition program committee comprising experts in both machine learning
+and challenges organization. The challenge was officially launched on June 15,
+2022, and ran for 139 days until October 31, 2022, marking the testing submis-
+sion deadline. Throughout the development phase, participants were given the
+opportunity to submit their tuning set segmentation results on the challenge
+platform and obtain corresponding F1 scores. Moreover, to minimize entry bar-
+riers, we supplied a U-Net-based baseline model and offered a step-by-step tu-
+torial to assist participants in becoming familiar with model training, inference,
+and submission. Additionally, we furnished guidelines and suggestions on state-
+of-the-art cell segmentation methods [8, 16, 35, 41], empowering participants to
+surpass the baseline and achieve higher levels of performance.
+Dataset curation and pre-processing
+The images were curated from multiple laboratories, each specializing in differ-
+ent cell types and modalities. Five labeled datasets were obtained from publicly
+available datasets with proper license permits or approval from the respective
+authors. Two public datasets contained a subset of labeled images and we
+augmented them with complete cell annotations for the previously unlabeled
+images. The annotation process was conducted in the original data center by
+our author team. Eight public datasets lacked annotations and we generated
+cell annotations for the challenge. All testing images were newly acquired by
+ourselves for this challenge. It should be noted that the testing images remained
+unavailable to the public during the challenge, avoiding potential data or label
+leakage. In addition to the primary testing set, we further collected a new batch
+of yeast (e.g., clb1-6∆ conditional mutants and pseudohyphal cells) and bac-
+teria images (e.g., Myxoccocus xanthus and Ruminiclostridium cellulolyticum)
+for post-challenge analysis, aiming to evaluate the algorithms’ accuracy and ro-
+bustness when applied to unseen cells exhibiting a diverse range of appearances
+and morphologies. Detailed sources can be found in Supplementary Table 1-4.
+We also presented the distribution of image size in Extended Data Fig. 3. The
+majority of the images are microscope patches, but several whole-slide images
+are also provided in each set. The training (labeled) set, tuning set, and test-
+ing set exhibit a similar median image size, approximately one million pixels
+(1000x1000).
+The original image formats included png, bmp, jpg, tif, tiff, npy, and npz.
+The npy and npz formats, which are not typical image formats, were converted
+to the widely used png format. All other image formats were retained as they
+were, to accommodate the diverse array of image formats that the developed
+26
+algorithms might encounter. External datasets and pre-trained models are al-
+lowed, but participants should post the corresponding links to the competition
+forum and we also maintained a document of external datasets on the challenge
+homepage to make sure these external datasets were available to all participants.
+For the labeled dataset, all the cells were annotated in each image, with the
+exception of red blood cells in blood and bone marrow slides since biomedical
+researchers predominantly centered on the stained leukocytes. The annotation
+team consisted of two biologists with 10 years of experience, responsible for
+ensuring compliance with annotation requirements. In cases where data con-
+tributors provided cell annotations, the annotations were thoroughly checked
+and revised as needed. For contributors who provided unlabeled images, pub-
+licly available specialist models [2,10,16,24] were initially employed to generate
+predictions. The resulting segmentation outcomes were subsequently subjected
+to manual revision by the biologists. Additionally, to maintain the quality and
+reliability of the dataset, each image-annotation pair underwent stringent qual-
+ity control. Images with less than five cells were excluded from the dataset, and
+cells containing fewer than 15 pixels were also removed. In total, we created
+more than 900,000 new cell annotations for the challenge, which is significantly
+larger than the provided new annotations in the recent CoNIC challenge [14]
+and cell tracking challenge [33].
+Top three best-performing algorithms
+Best-performing algorithm. Lee et al. [25] (T1-osilab) incorporated model-
+centric and data-centric approaches to learn generalizable representations for
+heterogeneous microscopy image modalities and achieved a good trade-off be-
+tween model accuracy and efficiency. From the model-centric perspective, the
+framework adopted a typical encoder-decoder architecture to extract hierar-
+chical features and integrate them through skip connections. Concretely, Seg-
+Former [48] served as the encoder, while MA-Net [13] was employed as the
+decoder, utilizing the Mish [34] activation function. The network jointly pre-
+dicted cell probability maps and regressed cell-wise vertical and horizontal gra-
+dient flows, followed by a gradient tracking post-processing to separate touched
+cells, which was originally proposed in Cellpose [41]. From the data-centric
+perspective, they tailored two cell-aware augmentations to extensively enrich
+the diversity of the dataset and combined them with commonly used intensity
+and spatial augmentation methods to improve model generalization. Specifi-
+cally, image intensities were randomized in a cell-wise manner and cell bound-
+ary pixels were excluded to separate the crowded cells. Moreover, a two-phase
+pre-training and fine-tuning pipeline was used to retrain the knowledge from
+external datasets, including TissueNet [16], Omnipose [8], Cellpose [41], and
+LiveCell [51]. Furthermore, to address minor modalities, they were selected
+through unsupervised clustering with the latent embedding and subsequently
+over-sampled during training, thereby aiming to enhance the performance of
+these less-represented modalities.
+The model inputs were three-channel images. The overall loss function was
+27
+the combination of binary cross-entropy loss and mean-square error loss. The in-
+ference process relied on the sliding window strategy, a highly efficient approach
+for processing whole-slide images. During the merging of predictions from these
+small window patches, an importance map was generated and applied to the
+predictions, thereby preventing the recognition of the same cells at the patch
+boundary as multiple cells. The comprehensive integration of these approaches
+resulted in exceptional performance, effectively handling diverse microscopy im-
+age modalities with high accuracy.
+Second-best-performing algorithm. Lou et al. [30] (T2-sribdmed)
+designed a classification-and-sengmentation framework that first classified the
+input image into one group and then performed cell segmentation with a model
+trained for that group. The classification pipeline consisted of three steps. First,
+it employed a segmentation model trained on labeled images to generate pseudo
+labels for unlabeled images. Second, the images were classified into four groups
+based on image intensities. Specifically, the first class included all single-channel
+images. The three-channel RGB images were converted to Hue, Saturation, and
+Value (HSV) color space. Within this transformed domain, images exhibiting a
+mean saturation (S) greater than 0.1 and a mean value (V) falling within the
+range [0.1, 0.6] were assigned to the second class. The remaining images with
+cell areas larger than 8000 pixels were classified as the third class, while others
+were designated as the fourth class. Finally, a ResNet18 [47] was trained for
+automated group classification. The segmentation network followed a design of
+U-Net-like architecture, where the encoder was ConvNeXt [29]. Motivated by
+the observation that most cells in the first and second classes were roundish, a
+decoder with star-convex polygon-based cell representation [52] was integrated
+with the encoder for cell instance segmentation, termed as ConvNeXt-Stardist.
+The non-maximum suppression (NMS) [53] was employed in the post-processing
+to remove duplicated predictions. For the third and fourth classes, the prediction
+head in HoverNet [15] was adopted as the decoder, termed as ConvNeXt-Hover.
+The marker-based watershed algorithm was applied in the post-processing phase
+to separate touching cells.
+There were four segmentation models in total trained for four image groups
+respectively. ConvNeXt-Stardist was trained with a combination of cross-entropy
+loss, Dice loss, and MAE loss, and ConvNeXt-Hover was trained with a com-
+bination of cross-entropy loss, Dice loss, MSE loss, and mean squared gradient
+error loss. Both ConvNeXt-Stardist and ConvNeXt-Hover were pre-trained on
+all images and finetuned on the images from the corresponding group. The
+model inputs were three-channel images. During inference, the input image was
+first classified into certain groups by the classification model and then processed
+by the segmentation model trained for the group.
+Third-best-performing algorithm. Upschulte et al. [44] (T3-cells) pro-
+posed a Contour Proposal Network (CPN) [54], which treated instance segmen-
+tation as a sparse detection problem by regressing object contours anchored at
+pixel locations. This enabled the model to handle multiple objects assigned
+to the same pixel and recover partially superimposed objects accurately. The
+shape-focused nature of contour representation learning also facilitated the de-
+28
+velopment of inductive shape priors, potentially improving robustness in chal-
+lenging conditions.
+The CPN utilized the ResNeXt backbone network [49] to extract multiscale
+feature maps, a regression head to generate candidate contour representations
+for each pixel, and a classification head to determine whether an object was
+present or not at these locations. A proposal sampling stage extracted a sparse
+list of contour representations, which were transformed into the pixel domain
+using differentiable Fourier transformation to encode contour information in
+the frequency domain [55]. The precision of the contours was further improved
+by using a displacement field generated by an additional regression head. In
+addition to the original CPN, this work introduced dedicated supervision for
+boundaries and proposed an extra branch to estimate localization uncertainty
+for boundaries. The multitask training objective was defined by a combination
+of the average absolute difference loss for contour regression, the generalized
+IoU loss for boundary localization [56], the absolute L1 distance for local refine-
+ment [54], the distance loss for frequency regularization [54], the binary cross
+entropy loss for classification, and the negative power log-likelihood loss for
+uncertainty estimation [57].
+The uncertainty-aware Listen2Student mechanism [28] was applied to incor-
+porate unlabeled examples during training, where a teacher model generated
+bounding boxes as pseudo-labels to supervise the student model. The model
+inputs were three-channel images. For post-processing, the Vanilla NMS rely-
+ing solely on the classification score might not reliably indicate the proposal’s
+quality. To address this issue, the approach proposed in [57] was employed to
+incorporate uncertainty estimations into the NMS selection process. The object
+contours were transformed into segmentation masks through rasterization and
+region filling. A region-growing technique [58] was further adopted for overlap-
+ping regions.
+Existing SOTA cell segmentation algorithms
+The following methods were designed for grey and two-channel microscopy im-
+ages, while the challenge dataset was curated for developing universal algorithms
+that were agnostic to different image channel formats. Thus, we preprocess the
+challenge images to grey images by the ‘skimage.color.rgb2gray‘ function.
+Cellpose [41] represents a significant advancement in the field of general
+cellular segmentation algorithms. It used U-Net [59] to predict horizontal and
+vertical gradient maps of cell instances and a foreground binary mask. After
+that, individual cells are segmented by grouping the pixels that point to the same
+center point in the gradient maps. This unique design allows it to be capable
+of processing a wide variety of cell morphologies in a unified framework. In
+the comparative studies, we used the most generalizable “cyto2” model as the
+pre-trained model, which was trained on Cellpose dataset and user-submitted
+images.
+Omnipose [8] was an extension of Cellpose, aiming to handle very elongated
+cells, especially bacterial cells. The network architecture backbone was still U-
+29
+Net but the model had four heads to predict four components: two gradient
+flows, a distance transform map, and a boundary map. We also chose the
+“cyto2” model to infer the challenge testing images.
+Cellpose 2.0 [35] further introduced a transfer learning-based method, an
+important branch towards general cell segmentation solutions, to quickly adapt
+the pre-trained models to new microscopy images. With a human-in-the-loop
+pipeline, users can train customized cellular segmentation models by fine-tuning
+pre-trained Cellpose models with only 100-200 annotated regions of interest.
+The network architecture in Cellpose 2.0 was the same as the Cellpose model.
+KIT-GE [39] trained a U-Net model to predict cell distance and neighbor
+distance, followed by watershed post-processing. Compared to the original U-
+Net [59], the maximum pooling layers were replaced with 2D convolutional layers
+with stride 2, and batch normalization layers were added after the convolutional
+layers.
+Evaluation metrics
+This challenge focused on two key metrics: segmentation accuracy and efficiency.
+While segmentation accuracy is a fundamental metric in cell segmentation, we
+included efficiency in the evaluation to account for its significance during model
+deployment. If the challenge metrics only considered the algorithm accuracy,
+participants may solely prioritize it by employing the ensemble of multiple mod-
+els [3]. However, such solutions may not be practical in real-world scenarios,
+particularly for biologists who typically have limited computational resources.
+Recognizing this, we incorporated efficiency as an evaluation metric to guide
+participants in considering the trade-off between model accuracy and efficiency.
+Segmentation accuracy metric: F1 score. Cell segmentation is a typ-
+ical instance segmentation task. We employed the widely used F1 Score to
+evaluate the segmentation results [16, 19, 61]. Specifically, each predicted cell
+mask is matched to the most similar ground-truth mask based on the prede-
+fined intersection over union (IoU) threshold (i.e., 0.5). A predicted cell mask
+is classified as correct segmentation as long as its IoU is over the predefined IoU
+threshold. A higher threshold requires a larger overlap between the predicted
+cell mask and the ground-truth mask, and a commonly used threshold is 0.5.
+Then, all the cells can be divided into three categories, including true positives
+(TP), false positives (FP), and false negatives (FN). TP denotes correctly seg-
+mented cells. FP denotes wrong segmented cells while FN denotes missed cells
+in the segmentation mask. After that, we can compute the precision and recall,
+which are defined by precision = TP
+TP+FP and recall = TP
+TP+FN , respectively.
+The F1 score can be interpreted as a harmonic mean of the precision and recall,
+which is defined by
+F1 =
+2 × Precision× recall
+precision + recall
+.
+Since the cells located in the boundaries are usually incomplete and have low
+practical value in various downstream analysis tasks, we remove these cells when
+computing the metrics.
+30
+Segmentation efficiency metric: Running time. All the submitted
+Docker containers were run on the same desktop workstation with a 12-core
+CPU, 32GB RAM, and one NVIDIA 2080Ti GPU. In order to obtain the running
+time T for each image, the testing images were segmented one by one. To
+compensate for the Docker container startup time, we gave a time tolerance
+for the running time. Specifically, the time tolerance was 10s if the image size
+(height H × width W) was no more than 1,000,000. If the image size was more
+than 1,000,000, the time tolerance was (H × W )/1000000 × 10s. This time
+tolerance was determined by the open-source U-Net baseline.
+Ranking Scheme: Rank-then-aggregate
+Both F1 score and running time will be used for ranking. However, the two
+metrics cannot be directly fused because they have different dimensions. Thus,
+we will use a “rank-then-aggregate” scheme for ranking, including the following
+three steps:
+• Step 1. Computing the two metrics for each testing case and each team;
+• Step 2. Ranking teams for each of the N testing cases such that each team
+obtains N×2 rankings;
+• Step 3. Computing ranking scores for all teams by averaging all these
+rankings and then normalizing them by the number of teams. The final
+rank will be determined by the mean ranking scores.
+In addition to the employed rank-then-aggregate scheme, several other strate-
+gies can be used to obtain a ranking, but these may lead to different orderings
+of algorithms and thus different winners [60]. A typical ranking scheme was
+“aggregate-then-rank”: computing mean scores across all testing cases for each
+team and then using this aggregation to rank each team. One can also use test-
+based procedures for ranking. Specifically, each pair of algorithms are compared
+by statistical hypothesis tests. The ranking is then performed according to the
+resulting relations or according to the number of significant one-sided test re-
+sults. In the latter case, if algorithms have the same number of significant test
+results, then they obtain the same rank. For analysis purposes, we computed
+the ranks of the 28 algorithms based on five different ranking schemes: mean-
+then-rank, median-then-rank, rank-then-mean, rank-then-median, and statisti-
+cal significance test-based ranking.
+Importantly, for a transparent challenge, the evaluation code and ranking
+scheme were publicly available at the beginning of the challenge. For com-
+parative analysis, we applied different ranking schemes to the 28 algorithms,
+including rank-then-mean, rank-then-median, median-then-rank, mean-then-
+rank, and test-based rank. It can be found that most algorithms had fluctuations
+under different ranking schemes but the winning algorithm consistently held the
+first place.
+31
+Ranking Stability and statistical analysis
+Ranking stability is an important factor for robust challenge results [63]. Thus,
+we applied bootstrapping and computed Kendall’s τ [62] to quantitatively ana-
+lyze the variability of our ranking scheme. Specifically, we first extracted 1000
+bootstrap samples from the international validation set and computed the ranks
+again for each bootstrap sample. Then, the ranking agreement was quantified
+by Kendall’s τ . Kendall’s τ computes the number of pairwise concordances
+and discordances between ranking lists. Its value ranges [−1, 1] where -1 and
+1 denote inverted and identical order, respectively. A stable ranking scheme
+should have a high Kendall’s τ value that is close to 1. To compare the perfor-
+mance of different algorithms, we performed Wilcoxon signed rank test because
+it is a paired comparison. Results were considered statistically significant if the
+p− value is less than 0.05.
+Data availability
+The dataset has been publicly available on the challenge website https://
+neurips22-cellseg.grand-challenge.org/. It is also available at the Zenodo
+repository https://zenodo.org/records/10719375.
+Code availability
+The top ten teams have made their code publicly available at GitHub https:
+//neurips22-cellseg.grand-challenge.org/awards/. The code of evalua-
+tion metrics and existing cell segmentation algorithms are available at https:
+//github.com/JunMa11/NeurIPS-CellSeg. The Napari interface and hugging-
+face online segmentation tool for the top three best-performing algorithms are
+available at T1-osilab: https://github.com/joonkeekim/mediar-napari; T2-
+sribdmed: https://github.com/Lewislou/cellseg_sribd_napari; T3-cells: https:
+//github.com/FZJ-INM1-BDA/celldetection-napari. They are also avail-
+able at the Zenodo repository https://zenodo.org/records/10718351.
+32
+Methods-only references
+[50] Shuang Fu, Wei Shi, Tingdan Luo, Yingchuan He, Lulu Zhou, Jie Yang,
+Zhichao Yang, Jiadong Liu, Xiaotian Liu, Zhiyong Guo, et al. Field-
+dependent deep learning enables high-throughput whole-cell 3d super-
+resolution imaging. Nature Methods, 20(3):459–468, 2023.
+[51] Christoffer Edlund, Timothy R Jackson, Nabeel Khalid, Nicola Bevan,
+Timothy Dale, Andreas Dengel, Sheraz Ahmed, Johan Trygg, and Rickard
+Sjögren. Livecell—a large-scale dataset for label-free live cell segmentation.
+Nature Methods, 18(9):1038–1045, 2021.
+[52] Uwe Schmidt, Martin Weigert, Coleman Broaddus, and Gene Myers. Cell
+detection with star-convex polygons. In Medical Image Computing and
+Computer Assisted Intervention – MICCAI 2018, pages 265–273, 2018.
+[53] Shaoqing Ren, Kaiming He, Ross Girshick, and Jian Sun. Faster r-cnn:
+Towards real-time object detection with region proposal networks. In Ad-
+vances in Neural Information Processing Systems, volume 28, 2015.
+[54] Eric Upschulte, Stefan Harmeling, Katrin Amunts, and Timo Dickscheid.
+Contour proposal networks for biomedical instance segmentation. Medical
+Image Analysis, 77:102371, 2022.
+[55] Frank P Kuhl and Charles R Giardina. Elliptic fourier features of a closed
+contour. Computer Graphics and Image Processing, 18(3):236–258, 1982.
+[56] Hamid Rezatofighi, Nathan Tsoi, JunYoung Gwak, Amir Sadeghian, Ian
+Reid, and Silvio Savarese. Generalized intersection over union: A metric
+and a loss for bounding box regression. In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition (CVPR), 2019.
+[57] Youngwan Lee, Joong-Won Hwang, Hyung-Il Kim, Kimin Yun, Yongjin
+Kwon, Yuseok Bae, and Sung Ju Hwang. Localization uncertainty estima-
+tion for anchor-free object detection. In Computer Vision – ECCV 2022
+Workshops, pages 27–42, 2023.
+[58] Rolf Adams and Leanne Bischof. Seeded region growing. IEEE Transac-
+tions on pattern analysis and machine intelligence, 16(6):641–647, 1994.
+[59] Olaf Ronneberger, Philipp Fischer, and Thomas Brox. U-net: Convolu-
+tional networks for biomedical image segmentation. In International Con-
+ference on Medical Image Computing and Computer-assisted Intervention,
+pages 234–241, 2015.
+[60] Lena Maier-Hein, Matthias Eisenmann, Annika Reinke, Sinan Onogur,
+Marko Stankovic, Patrick Scholz, Tal Arbel, Hrvoje Bogunovic, Andrew P
+Bradley, Aaron Carass, et al. Why rankings of biomedical image analy-
+sis competitions should be interpreted with care. Nature Communications,
+9(1):5217, 2018.
+33
+[61] Lena Maier-Hein, Annika Reinke, Evangelia Christodoulou, Ben Glocker,
+Patrick Godau, Fabian Isensee, Jens Kleesiek, Michal Kozubek, Mauricio
+Reyes, Michael A Riegler, et al. Metrics reloaded: recommendations for
+image analysis validation. Nature methods, 2024.
+[62] Maurice G Kendall. A new measure of rank correlation. Biometrika,
+30(1/2):81–93, 1938.
+[63] Manuel Wiesenfarth, Annika Reinke, Bennett A Landman, Matthias Eisen-
+mann, Laura Aguilera Saiz, M Jorge Cardoso, et al. Methods and open-
+source toolkit for analyzing and visualizing challenge results. Scientific
+Reports, 11(1):1–15, 2021.
+34

@@ -1,0 +1,16 @@
+.gradle/
+.idea/
+build/
+app/build/
+local.properties
+*.iml
+.DS_Store
+*.litertlm
+*.onnx
+*.hprof
+bench/data/
+bench/.venv/
+**/__pycache__/
+*.pyc
+train/outputs/
+train/pairs.jsonl

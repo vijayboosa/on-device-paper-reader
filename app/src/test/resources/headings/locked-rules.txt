@@ -1,0 +1,19 @@
+Abstract
+This is the abstract text.
+
+1 Introduction
+The introduction is here.
+512 512 5.29 24.9
+more table
+
+results to the base model.
+This sentence stays in the introduction.
+
+3.2.1 Scaled Dot-Product Attention
+The formula is here.
+
+Trial 1
+Participants were enrolled.
+
+3 Trial 1
+The trial protocol.

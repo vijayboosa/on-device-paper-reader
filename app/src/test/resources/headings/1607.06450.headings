@@ -1,0 +1,21 @@
+Abstract
+Introduction
+Background
+Layer normalization
+Layer normalized recurrent neural networks
+Related work
+Analysis
+Invariance under weights and data transformations
+Geometry of parameter space during learning
+Riemannian metric
+The geometry of normalized generalized linear models
+Experimental results
+Order embeddings of images and language
+Teaching machines to read and comprehend
+Skip-thought vectors
+Modeling binarized MNIST using DRAW
+Previous publications on binarized MNIST have used
+Handwriting sequence generation
+Permutation invariant MNIST
+Convolutional Networks
+Conclusion
