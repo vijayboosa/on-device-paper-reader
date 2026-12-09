@@ -52,7 +52,7 @@ Live Pixel 10 testing on an Elsevier Procedia paper (`doc_1796795957307`) reveal
 ## ADR-002: Structure-Aware Parent-Child Markdown Chunking & Hybrid Retrieval (Step 2)
 
 - **Date:** 2026-12-09
-- **Status:** Accepted (Ready for Implementation after Option 1)
+- **Status:** Accepted, Implemented, and Verified on Pixel 10 (`frankel`, Android 17)
 - **Supporting Report:** [CHUNKING_AND_RETRIEVAL.md](CHUNKING_AND_RETRIEVAL.md)
 
 ### Problem
@@ -79,4 +79,17 @@ Use **Structure-Aware Parent-Child Markdown Chunking + Breadcrumb Context + Embe
 5. **Hybrid Retrieval (BM25 + Dense Cosine + RRF `k=60`):**
    - Dense vectors capture paraphrased semantics; BM25 captures exact scientific tokens (`d_model`, `ConvS2S`, `41.8`, `Table 3`, `LayerNorm`).
    - Exact O(1) structural expansion (`parentId` + sibling + referenced table/figure) replaces noisy vector clustering.
-6. **Optional iOS Portability:** Pure chunking, AST tree, BM25, and RRF logic has zero Android dependencies (easily shareable via Kotlin Multiplatform `commonMain` → `.xcframework`), paired with LiteRT-LM Swift/Metal and SQLite FTS5 built into both Android and iOS.
+6. **Optional iOS Portability:** Pure chunking, AST tree, BM25, and RRF logic (`com.bits.paper.rag`) has zero Android dependencies (portable via Kotlin Multiplatform `commonMain` → `.xcframework`), paired with LiteRT-LM Swift/Metal and standard SQLite tables built into both Android and iOS.
+
+### Measured Pixel 10 Evidence & Real-Device Discoveries (`1706.03762`, 15 pages)
+Ran `Pixel10HybridRagInstrumentedTest` on **Google Pixel 10 (`frankel`, Android 17)** over the phone-converted `document.md` (`27` parent sections, `51` child chunks: `44` prose, `4` atomic tables, `3` atomic figures):
+- **Markdown AST chunking:** `69 ms` | **BM25 index build:** `273 ms`
+- **`EmbeddingGemma 2` load (GPU):** `2.22 s` | **Embed 51 chunks:** `9.68 s` (`189 ms`/chunk avg)
+- **Matryoshka 256-dim vector footprint:** **`51 KB`** (`52,224` bytes for the entire 15-page paper)
+- **SQLite round-trip:** `64 ms` save / `169 ms` reload
+- **Live hybrid query latency:** `113 ms` query embed + **`9.5 ms`** BM25 + 256-dim cosine + RRF + parent expansion
+- **Retrieval accuracy:** **10/10** on JVM lexical suite; **9/10** on full Pixel 10 Hybrid (BM25 + 256-dim EmbeddingGemma 2) — all table (`Table 1`, `Table 3`, `Table 4`), figure (`Figure 1` → `assets/p3_fig1.png`), and numeric BLEU/training queries hit `#1`; the single miss was *"What is the embedding dimension dmodel?"* where both BM25 `#1` and Dense `#1` retrieved §3.4 (*Embeddings and Softmax*, which mentions `dmodel` without repeating `512`), while `dmodel = 512` is defined in §3.1 (*Encoder and Decoder Stacks*). Notably, on Table 3, Dense `#1` rescued BM25 `#2`, empirically validating Hybrid RRF.
+- **Two critical real-Android discoveries fixed during Pixel 10 testing:**
+  1. **No `FTS5` in AOSP framework SQLite (`SQLITE_ERROR: no such module: fts5`):** Even on Android 17, AOSP SQLite omits `FTS5`. Removing the virtual table and computing Okapi BM25 in pure Kotlin (`<10 ms` per query) makes the SQLite persistence schema (`documents`, `parent_sections`, `child_chunks` + 256-dim `embedding BLOB`) 100% portable across Android API 24–37+ and iOS with zero native SQLite extensions.
+  2. **`embeddinggemma-2-text-270m.litertlm` hard 1,024-token signature limit:** Dense HTML `<table>` markup (`Table 3` = `1,657` tokens) threw `INVALID_ARGUMENT: Input sequence length exceeds maximum supported signature length (1024)`. Fixed via `DocumentChunk.textForEmbedding(maxChars = 1800)` which strips verbose `<tr><td>` tags into compact pipe-separated text strictly for the embedder while keeping verbatim HTML intact in `rawText` for BM25 and Gemma 4 E2B.
+

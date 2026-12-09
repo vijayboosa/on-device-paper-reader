@@ -10,9 +10,12 @@ An offline-first Android application (BITS Pilani project) that converts scienti
   - **Exact Table Structures (Zero Hallucinated Digits):** Uses **TATR v1.1-all INT8** (~28.7 MB ONNX, MIT) on 4-thread ARM64 XNNPACK CPU (`onnxruntime-android`) to predict rows, columns, headers, and spanning cells (`rowspan`/`colspan`), then snaps every character verbatim from the PDF text layer. Emits GFM Markdown for `1×1` tables and valid inline HTML `<table>` for merged headers.
   - **Exact Image & Vector-Graph Positions:** Captures both embedded raster XObjects and vector-drawn charts/diagrams (clustering PDF vector paths), crops them at ~200 DPI via Android's platform PDFium (`PdfRenderer`), saves them to `assets/p<N>_fig<K>.png`, and links them inline in XY-Cut++ multi-column reading order.
   - **Publisher-PDF Hardening:** Deduplicates overlapping fake-bold/overlay text layers (e.g., Elsevier Procedia Page 1) and normalizes PDF presentation ligatures (`ﬁ`, `ﬀ`, `ﬂ`, `ﬃ`, `ﬄ`).
+- **Structure-Aware Parent-Child Markdown Chunking & Hybrid RAG (On-Device)**
+  - Parses `document.md` directly into a lossless hierarchical tree (`Document > Section > Subsection > Atomic Blocks`) keeping every `<table>` and `![Figure](assets/...)` 100% atomic (never split mid-block) and prepending zero-cost `[Paper | Section | Page]` breadcrumbs.
+  - Embeds child chunks (~250–350 tokens) with **EmbeddingGemma 2** (`embeddinggemma-2-text-270m.litertlm`, truncated via **Matryoshka 768 → 256 dims** = **51 KB** total for a 15-page paper) and fuses **Okapi BM25 + 256-dim Dense Cosine via Reciprocal Rank Fusion (`RRF, k=60`)**.
+  - Expands winning child chunks in O(1) to their **Parent Section** + linked tables/figures, persists the index locally in standard SQLite (`documents`, `parent_sections`, `child_chunks` + 256-dim BLOBs — portable across Android API 24–37+ and iOS), and automatically attaches cropped figure PNGs into **Gemma 4 E2B** multimodal Q&A when a figure is retrieved.
 - **On-Device LLM & Multimodal Reasoning (`LiteRT-LM`)**
   - Runs **Gemma 4 E2B** (`gemma-4-E2B-it.litertlm`, ~2.58 GB, downloaded on demand—never packed in the APK) on GPU for streaming paper summaries, grounded Q&A, and figure explanation.
-  - Runs **EmbeddingGemma 2** (`embeddinggemma-2-text-270m.litertlm`, ~165 MB) for local section retrieval.
 
 ---
 
@@ -51,14 +54,26 @@ Full 15-page conversion of *Attention Is All You Need* (`arXiv:1706.03762`, 4 ta
 | Figure cropping & PNG export (`PdfRenderer`, 3 figs) | **`225 ms` total** | Raster + vector-cluster crops |
 | **Peak memory** | **`184 MB` total PSS** | `38 MB` native PSS, `21 MB` Dalvik PSS |
 
-### 2. Table Extraction Accuracy (`1706.03762`, 4 tables vs. LaTeX Ground Truth)
+### 2. Step 2 On-Device Hybrid RAG — Google Pixel 10 (`1706.03762`, 27 sections, 51 chunks)
+
+| Stage | Pixel 10 Measured | Notes |
+|---|---|---|
+| Markdown AST Parent-Child chunking | **`69 ms`** | 44 prose + 4 atomic tables + 3 atomic figures |
+| Pure-Kotlin Okapi BM25 index build | **`273 ms`** | Identifier-preserving scientific tokenizer |
+| `EmbeddingGemma 2` load (GPU) | `2.22 s` | `embeddinggemma-2-text-270m.litertlm` |
+| Embed all 51 chunks (Matryoshka 256-dim) | **`9.68 s`** (`189 ms`/chunk) | Compact table view respects 1,024-token `.litertlm` cap |
+| Vector storage footprint (256-dim `float32`) | **`51 KB`** (`52,224` bytes) | 3× smaller than 768-dim |
+| SQLite save / reload round-trip | **`64 ms` / `169 ms`** | Standard SQLite tables (no FTS5 dependency; Android + iOS) |
+| Live hybrid query (embed + BM25 + 256d + RRF + expand) | **`113 ms` + `9.5 ms`** | **9/10** exact factual recall on real 10-query suite (10/10 BM25 JVM); routes Figure 1 straight to `assets/p3_fig1.png` |
+
+### 3. Table Extraction Accuracy (`1706.03762`, 4 tables vs. LaTeX Ground Truth)
 
 | Arm | Model Size | Speed / Table | `num_recall` | `num_invented` | Grids Produced |
 |---|---|---|---|---|---|
 | `rules` (geometric floor) | 0 MB | ~2 ms | `0.979` | **0** | Broken columns (`0/4` shapes, Table 2 `0.083` cell acc) |
 | **`tatr` (TATR v1.1 INT8 + PDF snap)** | **28.7 MB** | **102 ms** (Mac) / **232 ms** (Pixel 10) | **`0.997`** | **0** | `5×4`, `12×5` (spans), `21×13` (spans), `13×3` |
 
-### 3. Cross-Flagship Compatibility
+### 4. Cross-Flagship Compatibility
 The PDF → Markdown stack runs on **4-thread ARM64 XNNPACK CPU** (`onnxruntime-android`) and standard Android `PdfRenderer` (`minSdk 24`, `targetSdk 36`), avoiding SoC-specific NPU/GPU delegate fragmentation across **Pixel 9/10 (Tensor G4/G5)**, **Galaxy S24/S25/S26 & OnePlus/Xiaomi (Snapdragon 8 Gen 3 / 8 Elite)**, and **MediaTek Dimensity 9300/9400+** flagships while leaving full RAM available for Gemma 4 E2B.
 
 ---
@@ -70,6 +85,7 @@ The PDF → Markdown stack runs on **4-thread ARM64 XNNPACK CPU** (`onnxruntime-
 ├── app/                                 # Android app (Kotlin, Jetpack Compose, LiteRT-LM, ONNX Runtime)
 │   ├── src/main/java/com/bits/paper/
 │   │   ├── pdf2md/                      # Pure-Kotlin PDF->MD engine, TATR post-processor, Android adapters
+│   │   ├── rag/                         # Pure-Kotlin Markdown AST chunker, BM25 + Matryoshka 256d RRF, SQLite store
 │   │   ├── ChatScreen.kt / ChatViewModel.kt
 │   │   ├── ModelDownloader.kt / ModelDownloadService.kt
 │   │   ├── SectionSplitter.kt / SectionRetriever.kt
@@ -123,4 +139,4 @@ bench/.venv/bin/python -m unittest bench/tables/test_bench.py
 ## Architecture Documentation & Roadmap
 - **[docs/DECISIONS.md](docs/DECISIONS.md):** Complete Architecture Decision Log documenting every technology choice, rejected alternative, and measured benchmark.
 - **[docs/PDF_TO_MARKDOWN_ARCHITECTURE.md](docs/PDF_TO_MARKDOWN_ARCHITECTURE.md):** Deep-dive on the flagship PDF → Markdown architecture (Step 1 — implemented & verified on Pixel 10).
-- **[docs/CHUNKING_AND_RETRIEVAL.md](docs/CHUNKING_AND_RETRIEVAL.md):** Next milestone — Structure-Aware Parent-Child Markdown Chunking + Breadcrumb Context + Matryoshka 256-dim EmbeddingGemma 2 + Hybrid BM25/Dense RRF retrieval (Step 2, designed for Android flagships + optional iOS).
+- **[docs/CHUNKING_AND_RETRIEVAL.md](docs/CHUNKING_AND_RETRIEVAL.md):** Step 2 — Structure-Aware Parent-Child Markdown Chunking + Breadcrumb Context + Matryoshka 256-dim EmbeddingGemma 2 + Hybrid BM25/Dense RRF retrieval (implemented & verified on Pixel 10; pure-Kotlin core ready for Android flagships + optional iOS).

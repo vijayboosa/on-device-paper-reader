@@ -7,6 +7,12 @@ import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.bits.paper.pdf2md.PdfMarkdownPipeline
+import com.bits.paper.rag.ChunkKind
+import com.bits.paper.rag.HybridDocumentIndex
+import com.bits.paper.rag.MarkdownDocumentChunker
+import com.bits.paper.rag.Matryoshka
+import com.bits.paper.rag.RetrievedContext
+import com.bits.paper.rag.SqliteHybridStore
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
@@ -107,6 +113,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private var conversation: Conversation? = null
     private var embeddingEngine: EmbeddingEngine? = null
     private var indexedSections: List<IndexedSection> = emptyList()
+    private var hybridIndex: HybridDocumentIndex? = null
+    private var hybridOutputDir: File? = null
 
     private val _state = MutableStateFlow(ChatUiState())
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
@@ -177,7 +185,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(busy = true, reply = "", status = null, error = null)
             }
             try {
-                if (indexedSections.isEmpty()) {
+                val activeHybrid = hybridIndex
+                if (activeHybrid != null) {
+                    val retrieved = retrieveHybrid(activeHybrid, question)
+                    _state.update { it.copy(reply = retrieved.citationLabel + "\n") }
+                    newConversation(SECTION_ANSWER_INSTRUCTION)
+                    val prompt = retrieved.expandedContextText + "\n\nQuestion: " + question
+                    val figFile = retrieved.figureAssetPath?.let { rel ->
+                        hybridOutputDir?.let { dir -> File(dir, rel) }
+                    }?.takeIf { it.isFile }
+                    if (figFile != null) {
+                        val contents = Contents.of(
+                            Content.ImageBytes(figFile.readBytes()),
+                            Content.Text(prompt),
+                        )
+                        streamReply(checkNotNull(conversation), contents)
+                    } else {
+                        streamReply(checkNotNull(conversation), prompt)
+                    }
+                } else if (indexedSections.isEmpty()) {
                     newConversation(ABSTRACT_INSTRUCTION)
                     streamReply(checkNotNull(conversation), question)
                 } else {
@@ -385,8 +411,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             if (current.phase != ModelPhase.READY || current.busy) return@launch
 
             var succeeded = false
+            var indexSummaryStatus: String? = null
             _state.update {
-                it.copy(busy = true, status = null, error = null)
+                it.copy(busy = true, status = "Converting PDF to structured Markdown...", error = null)
             }
             try {
                 val embedder = embedderFile()
@@ -401,28 +428,53 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     ) { _, _ -> }
                 }
 
-                val pdf = withContext(Dispatchers.IO) {
-                    PdfExtractor.extract(getApplication<Application>(), uri)
+                // Step 1: Structure-preserving PDF -> Markdown (pages, headings, TATR tables, cropped figures)
+                val converted = withContext(Dispatchers.IO) {
+                    PdfMarkdownPipeline.convert(
+                        context = getApplication<Application>(),
+                        uri = uri,
+                        tryDownloadTatrModel = true,
+                        onStatus = { msg -> _state.update { it.copy(status = msg) } },
+                    )
                 }
-                val sections = SectionSplitter.split(pdf.text)
-                if (sections.isEmpty()) throw PdfNoTextException()
 
+                // Step 2: Structure-aware Parent-Child Markdown chunking with atomic tables & figures
+                val tree = MarkdownDocumentChunker().chunk(
+                    markdown = converted.document.markdown,
+                    docId = converted.outputDir.name,
+                )
+                if (tree.chunks.isEmpty()) throw PdfNoTextException()
+
+                // Embed each child chunk with EmbeddingGemma 2, truncated to Matryoshka 256-dim
                 val embedderEngine = ensureEmbeddingEngine(embedder)
-                val indexed = mutableListOf<IndexedSection>()
-                sections.forEachIndexed { index, section ->
+                val vectors = ArrayList<FloatArray>(tree.chunks.size)
+                tree.chunks.forEachIndexed { index, chunk ->
                     _state.update {
                         it.copy(
-                            status = "Indexing ${index + 1} of ${sections.size}: ${section.title}"
+                            status = "Embedding chunk ${index + 1} of ${tree.chunks.size} " +
+                                "(${chunk.kind.name.lowercase()} · p.${chunk.pageStart})"
                         )
                     }
-                    val text = (section.title + "\n" + section.body)
-                        .trim()
-                        .take(MAX_EMBED_CHARS)
-                    val vector = embed(embedderEngine, SEARCH_DOCUMENT_PREFIX + text)
-                    indexed += IndexedSection(section.title, section.body, vector)
+                    val input = chunk.textForEmbedding(maxChars = 1800)
+                    val fullVec = embed(embedderEngine, SEARCH_DOCUMENT_PREFIX + input)
+                    vectors += Matryoshka.truncateAndNormalize(fullVec, Matryoshka.DEFAULT_DIM)
                 }
 
-                indexedSections = indexed
+                val builtIndex = HybridDocumentIndex(tree = tree, embeddings = vectors)
+                withContext(Dispatchers.IO) {
+                    SqliteHybridStore(getApplication<Application>()).use { store ->
+                        store.save(builtIndex, converted.outputDir.absolutePath)
+                    }
+                }
+
+                hybridIndex = builtIndex
+                hybridOutputDir = converted.outputDir
+                indexedSections = emptyList()
+                val tableCount = tree.chunks.count { it.kind == ChunkKind.TABLE }
+                val figCount = tree.chunks.count { it.kind == ChunkKind.FIGURE }
+                indexSummaryStatus =
+                    "Indexed ${tree.sections.size} sections · ${tree.chunks.size} chunks " +
+                        "($tableCount tables, $figCount figures · BM25 + 256d EmbeddingGemma 2). Ask a question!"
                 _state.update { it.copy(inputHint = PAPER_INPUT_HINT) }
                 succeeded = true
             } catch (e: CancellationException) {
@@ -433,7 +485,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update {
                     it.copy(
                         busy = false,
-                        status = if (succeeded) "Ask a question about this paper." else null,
+                        status = if (succeeded) indexSummaryStatus else null,
                     )
                 }
             }
@@ -454,11 +506,37 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         return engine
     }
 
-    private fun embed(engine: EmbeddingEngine, text: String): FloatArray =
-        engine.computeEmbedding(
-            listOf(InputData.Text(text)),
+    private fun embed(engine: EmbeddingEngine, text: String): FloatArray {
+        var candidate = text
+        repeat(3) {
+            try {
+                return engine.computeEmbedding(
+                    listOf(InputData.Text(candidate)),
+                    EmbeddingOptions(normalize = true),
+                ).embedding
+            } catch (e: Exception) {
+                val msg = e.message.orEmpty()
+                if (msg.contains("exceeds maximum supported signature length", ignoreCase = true) &&
+                    candidate.length > 256
+                ) {
+                    candidate = candidate.take((candidate.length * 2) / 3)
+                } else {
+                    throw e
+                }
+            }
+        }
+        return engine.computeEmbedding(
+            listOf(InputData.Text(candidate.take(256))),
             EmbeddingOptions(normalize = true),
         ).embedding
+    }
+
+    private fun retrieveHybrid(index: HybridDocumentIndex, question: String): RetrievedContext {
+        val queryVec = embeddingEngine?.let { engine ->
+            embed(engine, SEARCH_QUERY_PREFIX + question)
+        }
+        return index.retrieve(query = question, queryEmbedding = queryVec, topK = 4)
+    }
 
     private fun retrieveSection(question: String): IndexedSection {
         val engine = checkNotNull(embeddingEngine) { "The embedder is not ready" }
@@ -639,6 +717,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             embeddingEngine = null
         }
         indexedSections = emptyList()
+        hybridIndex = null
+        hybridOutputDir = null
         engine?.let {
             it.close()
             engine = null
