@@ -27,6 +27,7 @@ data class QueryAnalysis(
     val isReferentialFollowUp: Boolean,
     val cleanedRetrievalQuery: String,
     val topicTokens: List<String>,
+    val isDocumentOverview: Boolean = false,
 )
 
 data class ParsedTutorReply(
@@ -48,8 +49,8 @@ data class FollowUpChip(
 object ScientificQueryAnalyzer {
 
     private val WORKED_EXAMPLE_REGEX = Regex(
-        """\b(?:simpler?\s+examples?|toy\s+examples?|worked\s+examples?|numeric(?:al)?\s+examples?|""" +
-            """with\s+an?\s+(?:simpler?\s+)?examples?|give\s+(?:me\s+)?an?\s+(?:simpler?\s+)?examples?|""" +
+        """\b(?:simpler?\s+examples?|simple\s+examples?|concrete\s+examples?|toy\s+examples?|worked\s+examples?|numeric(?:al)?\s+examples?|""" +
+            """(?:with|using|via)\s+an?\s+(?:[a-z-]+,?\s+){0,3}examples?|give\s+(?:me\s+)?an?\s+(?:[a-z-]+,?\s+){0,3}examples?|""" +
             """for\s+example|step[- ]by[- ]step|walk(?:\s+me)?\s+through|plug(?:ging)?\s+in\s+numbers?|""" +
             """toy\s+math|small\s+numbers?|illustrate\s+how)\b""",
         RegexOption.IGNORE_CASE,
@@ -78,6 +79,23 @@ object ScientificQueryAnalyzer {
         RegexOption.IGNORE_CASE,
     )
 
+    // Refers to the entire active document ("this doc", "this paper") rather than the prior chat turn's section
+    private val WHOLE_DOC_NOUN_REGEX = Regex(
+        """\b(?:this|the)\s+(?:doc|document|paper|pdf|article|research|study|work|manuscript)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val DOCUMENT_OVERVIEW_REGEX = Regex(
+        """(?:\bwhat\s+is\s+(?:this|the)\s+(?:doc|document|paper|pdf|article|research|study|work|manuscript)\s+about\b|""" +
+            """\bwhat\s+(?:does|is)\s+(?:this|the)\s+(?:doc|document|paper|pdf|article|research|study|work|manuscript)\s+(?:propos(?:e|ing)|present(?:ing)?|introduc(?:e|ing)|do(?:ing)?|solv(?:e|ing)|show(?:ing)?|cover(?:ing)?)\b|""" +
+            """\bexplain\s+(?:what\s+)?(?:this|the)\s+(?:doc|document|paper|pdf|article|research|study|work|manuscript)(?:'s\s+(?:core\s+|main\s+)?(?:method|idea|approach|research))?\b|""" +
+            """\b(?:give|tell|provide|write)?\s*(?:me\s+)?(?:an?\s+)?(?:brief\s+|short\s+|quick\s+|high[- ]level\s+)?(?:overview|summary|tl;?dr|gist|big\s+picture)(?:\s+of\s+(?:this|the)\s+(?:doc|document|paper|pdf|article|research|study|work|manuscript))?\b|""" +
+            """\bwhat\s+(?:is|are)\s+the\s+(?:main|core|key|central|primary)\s+(?:idea|goal|purpose|contribution|problem|topic|thesis|takeaway|focus)s?(?:\s+of\s+(?:this|the)\s+(?:doc|document|paper|pdf|article|research|study|work|manuscript))?\b|""" +
+            """\bwhat\s+problem\s+does\s+(?:this|the)\s+(?:doc|document|paper|pdf|article|research|study|work|manuscript)\s+(?:solve|address|tackle)\b|""" +
+            """\bsummarize\s+(?:this|the)\s+(?:doc|document|paper|pdf|article|research|study|work|manuscript)\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+
     // Pedagogical/conversational wrapper phrases stripped ONLY from the search index query
     private val WRAPPER_PHRASES = listOf(
         Regex("""\b(?:can|could|would)\s+you\s+(?:please\s+)?""", RegexOption.IGNORE_CASE),
@@ -99,6 +117,8 @@ object ScientificQueryAnalyzer {
         "analogy", "analogies", "intuition", "intuitive", "plain", "english", "terms",
         "step", "steps", "walk", "walkthrough", "through", "mean", "means", "meaning",
         "concept", "idea", "method", "mechanism", "formula", "equation", "section", "paper",
+        "doc", "document", "pdf", "article", "research", "study", "work", "manuscript",
+        "about", "overview", "summary", "summarize", "tldr", "gist",
         "part", "point", "above", "previous", "same", "more", "easier", "understand",
         "give", "show", "tell", "help", "define", "symbols", "symbol", "rows", "row",
         "top", "key", "compare", "comparison", "why", "work", "works", "used", "using",
@@ -120,11 +140,15 @@ object ScientificQueryAnalyzer {
             .distinct()
 
         val hasExplicitTarget = EXPLICIT_NUMBERED_TARGET_REGEX.containsMatchIn(trimmed)
-        val hasPronoun = ANAPHORA_PRONOUN_REGEX.containsMatchIn(trimmed)
+        val isDocOverview = !hasExplicitTarget && DOCUMENT_OVERVIEW_REGEX.containsMatchIn(trimmed)
+        val mentionsWholeDoc = WHOLE_DOC_NOUN_REGEX.containsMatchIn(trimmed)
+        // Strip whole-doc noun phrases ("this doc", "this paper") before checking for anaphoric pronouns ("that", "it", "this")
+        val textWithoutDocNoun = WHOLE_DOC_NOUN_REGEX.replace(trimmed, " ")
+        val hasAnaphoricPronoun = ANAPHORA_PRONOUN_REGEX.containsMatchIn(textWithoutDocNoun)
 
-        val isReferential = hasPriorTurn && !hasExplicitTarget && (
+        val isReferential = hasPriorTurn && !hasExplicitTarget && !isDocOverview && !mentionsWholeDoc && (
             topicTokens.isEmpty() ||
-                (hasPronoun && topicTokens.size <= 1) ||
+                (hasAnaphoricPronoun && topicTokens.size <= 1) ||
                 (mode != ScientificQueryMode.EXTRACTIVE_FACT && topicTokens.isEmpty())
             )
 
@@ -134,6 +158,7 @@ object ScientificQueryAnalyzer {
             isReferentialFollowUp = isReferential,
             cleanedRetrievalQuery = cleaned.ifBlank { trimmed },
             topicTokens = topicTokens,
+            isDocumentOverview = isDocOverview,
         )
     }
 
@@ -203,6 +228,9 @@ object ConceptExistenceGate {
         retrieved: RetrievedContext,
         tree: DocumentTree,
     ): Boolean {
+        if (analysis.isDocumentOverview || retrieved.contextKey == HybridDocumentIndex.OVERVIEW_CONTEXT_KEY) {
+            return true
+        }
         if (analysis.isReferentialFollowUp) return true
         if (analysis.topicTokens.isEmpty()) return true
 
@@ -251,28 +279,51 @@ object ScientificPromptBuilder {
         Follow the Turn Instruction at the end of each user message and answer ONLY for that single request.
     """.trimIndent()
 
-    private fun turnInstructionFor(mode: EffectiveTurnMode): String = when (mode) {
-        EffectiveTurnMode.STRICT_FACT ->
+    private fun turnInstructionFor(
+        mode: EffectiveTurnMode,
+        isOverviewContext: Boolean,
+    ): String = when (mode) {
+        EffectiveTurnMode.STRICT_FACT -> if (isOverviewContext) {
+            "Turn Instruction: Explain clearly in 3-5 sentences what this research paper is about — the core problem it addresses, " +
+                "the main architecture or method it proposes, and its headline findings — using ONLY the [Paper Evidence] above. " +
+                "Reply in plain paragraphs ONLY; do NOT output 'From the Paper' or 'Illustrative Example' headings on this turn."
+        } else {
             "Turn Instruction: Answer concisely in 2-5 ordinary sentences using ONLY the [Paper Evidence] above. " +
-                "Cite exact numbers, formulas, and facts from the evidence. Do not add an illustrative example unless asked. " +
+                "Cite exact numbers, formulas, and facts from the evidence. " +
+                "Reply in plain paragraphs ONLY; do NOT output 'From the Paper' or 'Illustrative Example' headings unless asked. " +
                 "If the [Paper Evidence] does not contain the answer, state clearly in 1-2 sentences that the paper context does not contain it."
+        }
 
-        EffectiveTurnMode.WORKED_EXAMPLE ->
+        EffectiveTurnMode.WORKED_EXAMPLE -> if (isOverviewContext) {
             "Turn Instruction: Reply using ONLY these two plain-text section headings (no markdown # or **):\n" +
                 "From the Paper\n" +
-                "Explain the mechanism, procedure, formula, or table finding in 2-4 clear sentences using ONLY the [Paper Evidence].\n\n" +
+                "Explain clearly what this research paper is about — the core problem it addresses, the main architecture or method it introduces, and its headline findings — in 3-4 clear sentences using ONLY the [Paper Evidence].\n\n" +
                 "Illustrative Example (Not from Paper)\n" +
-                "Walk through one short, concrete worked toy example step by step — using tiny numbers or 2x2 matrices when an equation is present, OR a concrete sample sentence / mini scenario when the method is procedural (no equation required). You are explicitly allowed to invent simple toy inputs to illustrate how the paper's method works."
+                "Create one concrete, easy-to-follow real-world mini example or input -> output scenario showing what this paper's core method actually does on a sample task (for example, how it processes a short sample sentence, image, or training step in practice compared to older methods). Invent simple illustrative inputs freely from your understanding of the paper's research — NEVER refuse or claim the evidence lacks a procedure or example."
+        } else {
+            "Turn Instruction: Reply using ONLY these two plain-text section headings (no markdown # or **):\n" +
+                "From the Paper\n" +
+                "Explain the mechanism, concept, procedure, formula, or table finding in 2-4 clear sentences using ONLY the [Paper Evidence].\n\n" +
+                "Illustrative Example (Not from Paper)\n" +
+                "Walk through one short, concrete worked toy example — using tiny numbers or 2x2 matrices when an equation is present, a sample sentence / trace when procedural, OR a concrete mini input -> output scenario showing what the concept or architecture does in practice when no equation is present. Invent simple toy inputs freely to illustrate how the paper's idea works — NEVER refuse or claim the evidence lacks a procedure or example."
+        }
 
-        EffectiveTurnMode.INTUITION_ANALOGY ->
+        EffectiveTurnMode.INTUITION_ANALOGY -> if (isOverviewContext) {
+            "Turn Instruction: Reply using ONLY these two plain-text section headings (no markdown # or **):\n" +
+                "From the Paper\n" +
+                "Explain clearly what this research paper is about — the problem it solves and the main idea it proposes — in 3-4 clear sentences using ONLY the [Paper Evidence].\n\n" +
+                "Illustrative Example (Not from Paper)\n" +
+                "Give one concrete, intuitive everyday analogy or mini scenario illustrating the paper's core idea so anyone can grasp how it works, ending with one sentence noting where the analogy stops compared to the actual model. NEVER refuse to give an example."
+        } else {
             "Turn Instruction: Reply using ONLY these two plain-text section headings (no markdown # or **):\n" +
                 "From the Paper\n" +
                 "Explain the core concept and why the authors introduce it in 2-3 clear sentences using ONLY the [Paper Evidence].\n\n" +
                 "Illustrative Example (Not from Paper)\n" +
                 "Give one short, concrete intuition or everyday analogy clarifying how the mechanism works, ending with one sentence noting where the analogy stops compared to the actual model."
+        }
 
         EffectiveTurnMode.COMPARE ->
-            "Turn Instruction: Compare the requested methods, sections, or table rows concisely using ONLY exact facts and numbers from the [Paper Evidence]."
+            "Turn Instruction: Compare the requested methods, sections, or table rows concisely using ONLY exact facts and numbers from the [Paper Evidence]. Reply without an 'Illustrative Example' heading unless asked."
 
         EffectiveTurnMode.OFF_PAPER_ABSTAIN ->
             "Turn Instruction: State clearly in 1-2 sentences that the active paper does not cover this topic, so no paper-grounded explanation or example can be provided."
@@ -282,13 +333,14 @@ object ScientificPromptBuilder {
         evidenceText: String,
         question: String,
         mode: EffectiveTurnMode,
+        isOverviewContext: Boolean = false,
     ): String = buildString {
         appendLine("[Paper Evidence]")
         appendLine(evidenceText.trim())
         appendLine()
         appendLine("Question: ${question.trim()}")
         appendLine()
-        append(turnInstructionFor(mode))
+        append(turnInstructionFor(mode, isOverviewContext))
     }
 
     /**
@@ -299,6 +351,7 @@ object ScientificPromptBuilder {
         question: String,
         mode: EffectiveTurnMode,
         extraDefinitions: String = "",
+        isOverviewContext: Boolean = false,
     ): String = buildString {
         if (extraDefinitions.isNotBlank()) {
             appendLine(extraDefinitions.trim())
@@ -306,11 +359,15 @@ object ScientificPromptBuilder {
         }
         appendLine("Follow-up Question (use the [Paper Evidence] earlier in this conversation): ${question.trim()}")
         appendLine()
-        append(turnInstructionFor(mode))
+        append(turnInstructionFor(mode, isOverviewContext))
     }
 
-    fun hasMathOrEquations(text: String): Boolean =
-        Regex("""(?:=|\bO\(|\bsoftmax\b|[α-ωΑ-Ω∑∏√]|_[0-9a-zA-Z]|\^[0-9a-zA-Z])""").containsMatchIn(text)
+    private val HTML_TAG_STRIP_REGEX = Regex("""</?[a-zA-Z!][^>]*>""")
+
+    fun hasMathOrEquations(text: String): Boolean {
+        val noHtml = HTML_TAG_STRIP_REGEX.replace(text, " ")
+        return Regex("""(?:=|\bO\(|\bsoftmax\b|[α-ωΑ-Ω∑∏√]|_[0-9a-zA-Z]|\^[0-9a-zA-Z])""").containsMatchIn(noHtml)
+    }
 }
 
 object TutorResponseParser {
@@ -352,12 +409,19 @@ object TutorResponseParser {
         }
 
         val paperClean = paperLines.joinToString("\n").trim()
-        val exampleClean = exampleLines.joinToString("\n").trim().takeIf { it.isNotEmpty() }
+        val rawExample = exampleLines.joinToString("\n").trim().takeIf { it.isNotEmpty() }
+        // Guardrail: never surface a broken self-refusing Illustrative Example box in the UI
+        val exampleClean = rawExample?.takeUnless { EXAMPLE_SELF_REFUSAL_REGEX.containsMatchIn(it) }
         return ParsedTutorReply(
             paperZone = paperClean.ifEmpty { if (exampleClean == null) rawText.trim() else "" },
             illustrativeZone = exampleClean,
         )
     }
+
+    private val EXAMPLE_SELF_REFUSAL_REGEX = Regex(
+        """\b(?:does not contain a (?:procedure|formula|specific|simpler|concrete)|cannot illustrate a method|cannot be constructed using)\b""",
+        RegexOption.IGNORE_CASE,
+    )
 }
 
 /**
@@ -396,7 +460,24 @@ object FollowUpChipSuggester {
     fun suggest(
         lastMode: EffectiveTurnMode,
         evidenceText: String,
+        isOverviewContext: Boolean = false,
     ): List<FollowUpChip> {
+        if (isOverviewContext && lastMode == EffectiveTurnMode.STRICT_FACT) {
+            return listOf(
+                FollowUpChip(
+                    "Explain with an example",
+                    "Explain what this paper's core method does with a concrete, simple example.",
+                ),
+                FollowUpChip(
+                    "Intuitive analogy",
+                    "Give me a simple intuitive analogy for the core idea of this paper.",
+                ),
+                FollowUpChip(
+                    "Main results",
+                    "What are the main quantitative benchmark results reported in this paper?",
+                ),
+            )
+        }
         val hasMath = ScientificPromptBuilder.hasMathOrEquations(evidenceText)
         val hasTable = evidenceText.contains("| ") || evidenceText.contains("<table", ignoreCase = true)
 

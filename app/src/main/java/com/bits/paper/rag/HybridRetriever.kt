@@ -163,11 +163,52 @@ class HybridDocumentIndex(
     val tree: DocumentTree,
     val embeddings: List<FloatArray>? = null,
 ) {
+    companion object {
+        const val OVERVIEW_CONTEXT_KEY = "paper_overview"
+    }
+
     private val bm25 = Bm25Index(tree.chunks.map { it.contextualText })
     val knowledgeIndex: PaperKnowledgeIndex by lazy { PaperKnowledgeIndex.build(tree) }
 
     val hasDenseEmbeddings: Boolean
         get() = embeddings != null && embeddings.size == tree.chunks.size && tree.chunks.isNotEmpty()
+
+    /**
+     * Builds a high-signal whole-paper Overview Evidence Pack (`Title + Abstract + Introduction +
+     * Core Method/Architecture + Main Results/Conclusion` + top paper notation definitions) in <1 ms
+     * for holistic questions such as *"What is this doc about?"* or *"Explain this paper with an example"*.
+     */
+    fun retrieveOverview(maxContextChars: Int = 5200): RetrievedContext {
+        require(tree.sections.isNotEmpty()) { "Document index has no sections" }
+        val topDefs = knowledgeIndex.definitions.take(5)
+        val defsBlock = knowledgeIndex.formatDefinitionsBlock(topDefs, maxChars = 320)
+        val summaryBudget = (maxContextChars - defsBlock.length - 16).coerceAtLeast(2400)
+        val overviewBody = PaperSummaryBuilder.buildQuickSummaryContext(tree, maxChars = summaryBudget)
+
+        val fullText = if (defsBlock.isNotBlank()) {
+            "$defsBlock\n\n$overviewBody"
+        } else {
+            overviewBody
+        }.take(maxContextChars)
+
+        val anchorSection = tree.sections.firstOrNull {
+            it.title.contains("abstract", ignoreCase = true) ||
+                it.title.contains("introduction", ignoreCase = true)
+        } ?: tree.sections.first()
+
+        val maxPage = tree.sections.maxOfOrNull { it.pageEnd } ?: anchorSection.pageEnd
+        val pageSpan = if (maxPage > 1) "Pages 1-$maxPage" else "Page 1"
+
+        return RetrievedContext(
+            primarySection = anchorSection,
+            hits = emptyList(),
+            expandedContextText = fullText,
+            citationLabel = "${tree.title} > Paper Overview ($pageSpan)",
+            figureAssetPath = null,
+            matchedDefinitions = topDefs,
+            contextKey = OVERVIEW_CONTEXT_KEY,
+        )
+    }
 
     fun retrieve(
         query: String,

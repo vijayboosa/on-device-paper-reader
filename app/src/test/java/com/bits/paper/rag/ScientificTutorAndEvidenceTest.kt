@@ -195,6 +195,67 @@ class ScientificTutorAndEvidenceTest {
             listOf("911.3"),
             NumericGroundingVerifier.findUngroundedPaperNumbers(hallucinatedPaperZone, evidence),
         )
+
+        // Broken self-refusing Illustrative Example zone is suppressed so empty refusal boxes never render
+        val brokenRefusalReply = """
+            From the Paper
+            The paper introduces the Transformer architecture based solely on attention mechanisms.
+
+            Illustrative Example (Not from Paper)
+            Since the provided evidence does not contain a procedure example, I cannot illustrate a method step by step.
+        """.trimIndent()
+        val parsedRefusal = TutorResponseParser.parse(brokenRefusalReply)
+        assertFalse("Self-refusing example box must be suppressed", parsedRefusal.hasTwoZones)
+    }
+
+    @Test
+    fun documentOverviewQueriesDoNotMisfireAnaphoraAndBuildOverviewEvidencePack() {
+        val md = """
+            <!-- page: 1 -->
+            # Attention Is All You Need
+            ## Abstract
+            We propose a new simple network architecture, the Transformer, based solely on attention mechanisms, dispensing with recurrence and convolutions entirely.
+            <!-- page: 3 -->
+            ## 3 Model Architecture
+            The Transformer follows an encoder-decoder structure using stacked self-attention and point-wise, fully connected layers (dmodel = 512).
+            <!-- page: 8 -->
+            ## 6 Results
+            On WMT 2014 English-to-German translation, Transformer (big) achieves 28.4 BLEU.
+        """.trimIndent()
+        val tree = MarkdownDocumentChunker().chunk(md, docId = "1706")
+        val index = HybridDocumentIndex(tree)
+
+        // Even after a prior section turn (`hasPriorTurn = true`), "what is this doc about?" must NOT misfire anaphora!
+        val qOverview = ScientificQueryAnalyzer.analyze(
+            rawQuestion = "what is this doc about?",
+            hasPriorTurn = true,
+        )
+        assertTrue(qOverview.isDocumentOverview)
+        assertFalse("Whole-doc noun 'this doc' must not be treated as section anaphora", qOverview.isReferentialFollowUp)
+        assertEquals(ScientificQueryMode.EXTRACTIVE_FACT, qOverview.detectedMode)
+
+        val overviewCtx = index.retrieveOverview()
+        assertEquals(HybridDocumentIndex.OVERVIEW_CONTEXT_KEY, overviewCtx.contextKey)
+        assertTrue(overviewCtx.expandedContextText.contains("Transformer"))
+        assertTrue(overviewCtx.expandedContextText.contains("28.4 BLEU"))
+
+        // Follow-up chip or Explain + Example mode on whole-doc overview resolves cleanly to grounded WORKED_EXAMPLE
+        val qOverviewEx = ScientificQueryAnalyzer.analyze(
+            rawQuestion = "Explain what this paper's core method does with a concrete, simple example.",
+            hasPriorTurn = true,
+        )
+        assertTrue(qOverviewEx.isDocumentOverview)
+        assertEquals(ScientificQueryMode.WORKED_EXAMPLE, qOverviewEx.detectedMode)
+        assertTrue(ConceptExistenceGate.isConceptGroundedInPaper(qOverviewEx, overviewCtx, tree))
+        assertEquals(
+            EffectiveTurnMode.WORKED_EXAMPLE,
+            ScientificQueryAnalyzer.resolveEffectiveMode(
+                analysis = qOverviewEx,
+                preference = ChatModePreference.AUTO,
+                conceptGrounded = true,
+                contextHasMath = false,
+            ),
+        )
     }
 
     @Test

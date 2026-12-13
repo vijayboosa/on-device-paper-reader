@@ -521,22 +521,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             rawQuestion = question,
                             hasPriorTurn = priorCtx != null,
                         )
-                        val retrieved = if (analysis.isReferentialFollowUp && priorCtx != null) {
-                            priorCtx
-                        } else {
-                            retrieveHybrid(
+                        val retrieved = when {
+                            analysis.isDocumentOverview -> activeHybrid.retrieveOverview()
+                            analysis.isReferentialFollowUp && priorCtx != null -> priorCtx
+                            else -> retrieveHybrid(
                                 index = activeHybrid,
                                 rawQuestion = question,
                                 cleanedSearchQuery = analysis.cleanedRetrievalQuery,
                             )
                         }
+                        val isOverviewContext = retrieved.contextKey == HybridDocumentIndex.OVERVIEW_CONTEXT_KEY
 
                         val conceptGrounded = ConceptExistenceGate.isConceptGroundedInPaper(
                             analysis = analysis,
                             retrieved = retrieved,
                             tree = activeHybrid.tree,
                         )
-                        val hasMath = ScientificPromptBuilder.hasMathOrEquations(retrieved.expandedContextText)
+                        val hasMath = !isOverviewContext &&
+                            ScientificPromptBuilder.hasMathOrEquations(retrieved.expandedContextText)
                         val effectiveMode = ScientificQueryAnalyzer.resolveEffectiveMode(
                             analysis = analysis,
                             preference = current.chatMode,
@@ -603,6 +605,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 question = question,
                                 mode = effectiveMode,
                                 extraDefinitions = extraDefs,
+                                isOverviewContext = isOverviewContext,
                             )
                             val reply = streamReplyToMessage(existingConv, warmPrompt, assistantId, onFirstToken)
                             activeConversationTurns += 1
@@ -623,6 +626,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 evidenceText = retrieved.expandedContextText,
                                 question = question,
                                 mode = effectiveMode,
+                                isOverviewContext = isOverviewContext,
                             )
                             if (figFile != null) {
                                 val contents = Contents.of(
@@ -659,7 +663,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
                         if (effectiveMode != EffectiveTurnMode.OFF_PAPER_ABSTAIN) {
                             lastRetrievedContext = retrieved
-                            val chips = FollowUpChipSuggester.suggest(effectiveMode, retrieved.expandedContextText)
+                            val chips = FollowUpChipSuggester.suggest(
+                                lastMode = effectiveMode,
+                                evidenceText = retrieved.expandedContextText,
+                                isOverviewContext = isOverviewContext,
+                            )
                             _state.update { it.copy(followUpChips = chips) }
                         }
                     } else if (indexedSections.isNotEmpty()) {
