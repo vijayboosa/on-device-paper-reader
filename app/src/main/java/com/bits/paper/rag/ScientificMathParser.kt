@@ -521,7 +521,7 @@ object ScientificMathParser {
             if (bareLatexRegex.containsMatchIn(text)) {
                 var cursor = 0
                 val tokenRegex = Regex(
-                    """\\begin\{[A-Za-z]+matrix}.*?\\end\{[A-Za-z]+matrix}|\\(?:frac|sqrt|text|tex|textrm|mathrm|mathbf|textbf|mathbb|operatorname)\{[^{}]*(?:\{[^{}]*}[^{}]*)?}(?:\{[^{}]*(?:\{[^{}]*}[^{}]*)?})?|\\[A-Za-z]+(?:\^[A-Za-z0-9]+|_[A-Za-z0-9]+)*"""
+                    """\\begin\{[A-Za-z]+matrix\}.*?\\end\{[A-Za-z]+matrix\}|\\(?:frac|sqrt|text|tex|textrm|mathrm|mathbf|textbf|mathbb|operatorname)\{[^{}]*(?:\{[^{}]*\}[^{}]*)?\}(?:\{[^{}]*(?:\{[^{}]*\}[^{}]*)?\})?|\\[A-Za-z]+(?:\^[A-Za-z0-9]+|_[A-Za-z0-9]+)*"""
                 )
                 for (m in tokenRegex.findAll(text)) {
                     if (m.range.first > cursor) {

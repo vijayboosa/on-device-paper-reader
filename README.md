@@ -17,7 +17,8 @@ An offline-first Android application (BITS Pilani project) that converts scienti
 - **Scientific Paper Conversational Tutor & Section-Pinned GPU KV-Cache Reuse (Build 05)**
   - **Epistemically Split Two-Zone Explanations:** Routes queries across `STRICT_FACT`, `WORKED_EXAMPLE`, `INTUITION_ANALOGY`, `COMPARE`, and `OFF_PAPER_ABSTAIN` (`ConceptExistenceGate`), rendering grounded claims under **`From the Paper`** and worked toy examples inside a tinted **`Illustrative Example · Not from Paper`** card verified by `<1 ms` `NumericGroundingVerifier` (`6/6` two-turn tutor dialogues passed on Pixel 10 GPU with `0%` false refusals and `0` ungrounded paper numbers).
   - **Stateful GPU KV-Cache Reuse:** Reuses the active `LiteRT-LM` `Conversation` across same-section follow-ups, cutting Time-to-First-Token on Pixel 10 GPU from **`2,055 ms` → `632 ms` (`3.25×` mean speedup; up to `6.82×` / `375 ms` on longer histories)**.
-  - **Interactive Tutor Controls:** Mode selector `FilterChip`s (`Auto`, `Strict Facts`, `Explain + Example`), `Clear` chat, and context-aware 1-tap `SuggestionChip` follow-ups (`Simpler example`, `Toy math walkthrough`, `Intuitive analogy`, `Define symbols`, `Compare rows`).
+  - **Interactive Tutor Controls & Native 2D Math:** Mode selector `FilterChip`s (`Auto`, `Strict Facts`, `Explain + Example`), `Clear` chat, context-aware 1-tap `SuggestionChip` follow-ups, and native Jetpack Compose 2D LaTeX equation/fraction/matrix typesetting (`ScientificMathParser`, `ScientificRichText`).
+  - **Universal Paper Comprehension & 2B Math Scaffolding (Build 06):** Prepending an Always-On `[Paper Thesis]` anchor to every Evidence Pack for open-ended goal questions (*"What is this trying to achieve?"*), defaulting to **non-numeric domain scenario examples** unless numeric math is requested, decomposing complex equations via 3-part anatomy + `<1 ms` `[Equation Operator Guide]` + `BasicArithmeticVerifier`, disclosing offline boundaries on live-2026 temporal queries (`Offline Scope · Pre-Live Web`), and explaining off-paper mathematical formulas via basic intuition (`Background Math · Not from Paper`).
 - **Unified 4-Tab Offline Reader UI & Persistent Paper Library**
   - **One-Click `Import PDF`:** Converts PDF → Markdown, chunks AST, embeds with `EmbeddingGemma 2`, and persists everything in SQLite (`DB_VERSION = 2`) for `<200 ms` reload across app restarts.
   - **4 Tabs:** **Library** (manage saved papers + summary status), **Chat** (grounded Q&A with `[Section · Page N]` citation badges, selectable text, & inline figure thumbnails), **Summary** (section-by-section & whole-paper synthesis from the clean Markdown AST), and **Document** (monospace Markdown viewer + cropped figure gallery with one-tap *"Explain with Gemma"*).
@@ -136,11 +137,12 @@ The PDF → Markdown stack runs on **4-thread ARM64 XNNPACK CPU** (`onnxruntime-
     ├── BENCHMARKS.md                    # Step 4 multi-paper empirical benchmarks & ablation tables
     ├── BUILD_PROGRESS.md                # Chronological build progress journal & visual verification
     ├── screenshots/                     # Per-build Android UI captures (e.g., build-03-unified-reader/)
-    ├── DECISIONS.md                         # Architecture Decision Log (ADR-001 through ADR-005)
+    ├── DECISIONS.md                         # Architecture Decision Log (ADR-001 through ADR-006)
     ├── ROADMAP.md                           # Completed milestones & evaluation roadmap
     ├── PDF_TO_MARKDOWN_ARCHITECTURE.md      # Step 1 flagship PDF->Markdown architecture report
     ├── CHUNKING_AND_RETRIEVAL.md            # Step 2 chunking & hybrid retrieval design (Android + optional iOS)
     ├── CONVERSATIONAL_TUTOR_ARCHITECTURE.md # Build 05 two-zone scientific tutor, warm KV-cache & glossary design
+    ├── UNIVERSAL_COMPREHENSION_AND_2B_MATH.md # Build 06 open-ended comprehension, non-numeric examples & 2B math scaffolding
     └── HEADINGS.md                          # Section heading detection rules
 ```
 
@@ -182,8 +184,9 @@ bench/.venv/bin/python -m unittest bench/tables/test_bench.py
 ## Architecture Documentation & Roadmap
 - **[docs/BENCHMARKS.md](docs/BENCHMARKS.md):** Full Step 4 multi-paper evaluation (6 papers, 114 pages), 7-arm retrieval ablation, table ablation, and Gemma 4 E2B Q&A/summary benchmarks on Pixel 10.
 - **[docs/BUILD_PROGRESS.md](docs/BUILD_PROGRESS.md):** Chronological build changelog with live Pixel 10 screenshots and UI proof per build stage.
-- **[docs/DECISIONS.md](docs/DECISIONS.md):** Complete Architecture Decision Log (ADR-001 through ADR-005) documenting every technology choice, rejected alternative, and measured benchmark.
+- **[docs/DECISIONS.md](docs/DECISIONS.md):** Complete Architecture Decision Log (ADR-001 through ADR-006) documenting every technology choice, rejected alternative, and measured benchmark.
 - **[docs/ROADMAP.md](docs/ROADMAP.md):** Completed milestones and optional extension plan.
 - **[docs/PDF_TO_MARKDOWN_ARCHITECTURE.md](docs/PDF_TO_MARKDOWN_ARCHITECTURE.md):** Deep-dive on the flagship PDF → Markdown architecture (Step 1 — implemented & verified on Pixel 10).
 - **[docs/CHUNKING_AND_RETRIEVAL.md](docs/CHUNKING_AND_RETRIEVAL.md):** Step 2 — Structure-Aware Parent-Child Markdown Chunking + Breadcrumb Context + Matryoshka 256-dim EmbeddingGemma 2 + Hybrid BM25/Dense RRF retrieval (implemented & verified on Pixel 10; pure-Kotlin core ready for Android flagships + optional iOS).
 - **[docs/CONVERSATIONAL_TUTOR_ARCHITECTURE.md](docs/CONVERSATIONAL_TUTOR_ARCHITECTURE.md):** Build 05 — Epistemically Split Two-Zone Scientific Paper Tutor, Section-Pinned GPU KV-Cache Reuse, Compile-Once Paper Knowledge Index & Hit-Centered Evidence Pack.
+- **[docs/UNIVERSAL_COMPREHENSION_AND_2B_MATH.md](docs/UNIVERSAL_COMPREHENSION_AND_2B_MATH.md):** Build 06 — Universal Paper Comprehension, Concept-Matched Non-Numeric Examples, Temporal Honesty & 2B Mathematical Scaffolding.

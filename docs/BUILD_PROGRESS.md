@@ -174,7 +174,7 @@ The script automatically detects `adb`, writes a lossless PNG via `adb exec-out 
 
 ---
 
-### Build 05 — Scientific Paper Conversational Tutor, Warm GPU KV-Cache & Evidence-Pack Engine (Current)
+### Build 05 — Scientific Paper Conversational Tutor, Warm GPU KV-Cache & Evidence-Pack Engine
 
 - **Date:** `2026-12-13`
 - **Device & Build:** Google Pixel 10 (`frankel`, Tensor G5, `1080×2424`, Android 17 / API 37), Debug APK (`./gradlew assembleDebug`)
@@ -211,6 +211,22 @@ The script automatically detects `adb`, writes a lossless PNG via `adb exec-out 
     </td>
   </tr>
 </table>
+
+---
+
+### Build 06 — Universal Paper Comprehension, Non-Numeric Scenario Examples & 2B Math Scaffolding (Current)
+
+- **Date:** `2026-12-13`
+- **Device & Build:** Google Pixel 10 (`frankel`, Tensor G5, Android 17 / API 37), Debug APK (`./gradlew assembleDebug`)
+- **Verification:**
+  - `./gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest` — **PASS** (`28/28` unit & 6-paper corpus tests passed, `0` warnings; `29/30` [`96.7%`] 6-paper Evidence-Pack recall preserved with Always-On `[Paper Thesis]` anchor).
+  - Installed on Pixel 10 (`57091FDCR001L2`) and verified open-ended goal + non-numeric clinical scenario examples (`Med-PaLM 2`), 2026 temporal/offline scope answers, and 3-part Equation (1) deconstruction (`0` arithmetic slips) live on GPU prior to USB cable disconnect (full 5-scenario suite ready in `Pixel10Build06UniversalEvalTest`).
+
+#### What Changed in This Build
+- **Always-On `[Paper Thesis]` Anchor (`PaperKnowledgeIndex`, `HybridRetriever`):** Compiles a ~440-char thesis card (`Title + Core Problem/Method + Headline Finding`) once at import (`0` LLM calls) and prepends it to every non-Abstract Evidence Pack so open-ended questions (*"What is this trying to achieve?"*, *"Why did they design it this way?"*) always have global paper context.
+- **Concept-Matched Non-Numeric vs. 1-Step Numeric Examples (`ScientificTutorEngine`):** Synthesizes concrete real-world scenarios or *Old-Way vs. Paper's-Way* stories by default (never looking for examples inside the PDF or forcing fake numbers onto qualitative ideas), reserving 1-step `{0, 1, 2, 10}` micro-math strictly for quantitative formula requests.
+- **3-Part 2B Equation Deconstructor & Arithmetic Verifier (`EQUATION_EXPLAIN`, `BasicArithmeticVerifier`):** Explains equations via *Overall Goal → Symbol/Operator Roles* (backed by `<1 ms` `[Equation Operator Guide]`) *→ Qualitative / 1-Step `{0, 1, 2, 10}` Intuition*, avoiding multi-row matrix arithmetic slips and checking any `a op b = c` math in `<0.5 ms`.
+- **Temporal Scope Honesty (`TEMPORAL_EXTERNAL`) & Off-Paper Background Math (`BACKGROUND_MATH`):** Transparently pairs at-publication findings with an offline notice on live-2026/post-publication questions (`Offline Scope · Pre-Live Web`), and explains off-paper mathematical formulas/concepts using basic intuition under a clear `Background Math · Not from Paper` badge.
 
 ---
 

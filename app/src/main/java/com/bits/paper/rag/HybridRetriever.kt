@@ -294,10 +294,18 @@ class HybridDocumentIndex(
         }.distinctBy { it.id }
 
         val hasSecondaryOutsidePrimary = secondaryCandidates.any { it.parentSectionId != primarySection.id }
-        val primaryBudget = if (hasSecondaryOutsidePrimary) {
-            (maxContextChars * 0.58f).toInt().coerceAtLeast(1600)
+        val isPrimaryAbstract = primarySection.title.contains("abstract", ignoreCase = true)
+        val thesisBlock = if (!isPrimaryAbstract && knowledgeIndex.paperThesisCard.isNotBlank()) {
+            knowledgeIndex.paperThesisCard
         } else {
-            (maxContextChars * 0.88f).toInt()
+            ""
+        }
+
+        val prelimBudget = (maxContextChars - thesisBlock.length - 360).coerceAtLeast(1800)
+        val primaryBudget = if (hasSecondaryOutsidePrimary) {
+            (prelimBudget * 0.57f).toInt().coerceAtLeast(1550)
+        } else {
+            prelimBudget
         }
 
         val primaryWindow = buildHitCenteredSectionWindow(
@@ -314,12 +322,27 @@ class HybridDocumentIndex(
         )
         val defsBlock = knowledgeIndex.formatDefinitionsBlock(
             defs = matchedDefs,
-            maxChars = min(360, maxContextChars / 10 + 140),
+            maxChars = min(320, maxContextChars / 12 + 120),
         )
+        val asksAboutEquation = Regex(
+            """\b(?:equation|eq\.|formula|math(?:ematical)?|derivation|term|symbol|softmax|kl|gradient|integral|matrix)\b|[=∑∏∫√∇]""",
+            RegexOption.IGNORE_CASE,
+        ).containsMatchIn(query)
+        val opGuideBlock = if (asksAboutEquation) {
+            knowledgeIndex.buildEquationOperatorGuide(query, primaryWindow, maxItems = 3)
+        } else {
+            ""
+        }
 
         val contextBuilder = StringBuilder()
+        if (thesisBlock.isNotBlank()) {
+            contextBuilder.append(thesisBlock).append("\n\n")
+        }
         if (defsBlock.isNotBlank()) {
             contextBuilder.append(defsBlock).append("\n\n")
+        }
+        if (opGuideBlock.isNotBlank()) {
+            contextBuilder.append(opGuideBlock).append("\n\n")
         }
         contextBuilder.append(primarySection.breadcrumb)
             .append(" (").append(pageLabel).append(")\n")

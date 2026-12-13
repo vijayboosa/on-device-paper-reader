@@ -602,6 +602,13 @@ private fun ChatBubble(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (!msg.isUser && msg.arithmeticCorrections.isNotEmpty()) {
+                Text(
+                    text = "Arithmetic check: ${msg.arithmeticCorrections.joinToString("; ")}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
         }
     }
 }

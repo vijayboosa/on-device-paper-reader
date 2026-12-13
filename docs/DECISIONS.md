@@ -177,5 +177,32 @@ Live chat testing and Step 4's 6-paper error analysis exposed five coupled limit
 - **Warm GPU KV-Cache Latency Speedup on Pixel 10:** Mean Time-to-First-Token dropped from **`2,055 ms` (cold prefill) → `632 ms` (warm KV-cache)** — a **`3.25×` speedup** (and **`2,557 ms → 375 ms`, `6.82×`** when Turn 1 prefilled longer multi-paragraph histories).
 - **Off-Paper & Unanswerable Guardrails:** **`3 / 3` (`100%`)** traps (*quantum teleportation*, *CRISPR-Cas9*, *BookCorpus batch size*) abstained cleanly in `5.8–8.8 s` with zero hallucinated examples.
 
+---
+
+## ADR-006: Universal Paper Comprehension, Concept-Matched Non-Numeric Examples, Temporal Honesty & 2B Mathematical Scaffolding (Build 06)
+
+- **Date:** 2026-12-13
+- **Status:** Accepted and Implemented (`app-debug.apk` deployed to Pixel 10; 28/28 JVM unit & 6-paper corpus tests passing)
+- **Supporting Report:** [UNIVERSAL_COMPREHENSION_AND_2B_MATH.md](UNIVERSAL_COMPREHENSION_AND_2B_MATH.md)
+
+### Problem
+Real-user testing after Build 05 highlighted four deeper requirements for an offline scientific paper reader powered by a 2.3B model (`Gemma 4 E2B`):
+1. **Open-Ended & Goal-Seeking Questions (*"What is this paper trying to achieve?"*):** Natural human questions often lack technical section keywords; pure chunk retrieval misses the paper's overarching goal.
+2. **Examples Beyond Fake Numbers:** Most papers include zero beginner examples inside the PDF, and forcing `2×2` numerical examples onto architectures, clinical workflows (*Med-PaLM 2*), NLP concepts, or system designs feels unnatural compared to a concrete real-world scenario or *Old-Way vs. Paper's-Way* story.
+3. **Post-Publication / Live 2026 Temporal State:** Questions about live post-publication developments (*"Is this still state-of-the-art in 2026?"*, *"Did newer models beat it?"*) require an online search, so a generic *"context does not contain"* refusal feels unhelpful.
+4. **2B Mathematical Strengths vs. Multi-Step Arithmetic Fragility:** Empirically (in both *GSM-Symbolic* [ICLR 2025] and our Run-1 Pixel 10 log where free-hand `2×3` matrix multiplication produced `4 + 15 + 18 = 211`), `Gemma 4 E2B` excels at conceptual equation anatomy (`MMLU 68.2%`) and 1-step basic math (`{0, 1, 2, 10}`), but commits compounding slips on multi-step matrix/decimal calculations, and previously gave dead-end refusals on background math formulas not defined verbatim in the PDF.
+
+### Decisions
+1. **Always-On `[Paper Thesis]` Card in Every Retrieval Pack (`PaperKnowledgeIndex` + `HybridRetriever`):**
+   - Extracts a ~440-char `[Paper Thesis]` card once at import (`Title` + opening problem/method and closing headline finding of the `Abstract`, including inline IEEE/CVPR abstracts) with `0` LLM calls, and prepends it to **every** non-Abstract Evidence Pack while preserving `29/30` (`96.7%`, `10/10` table, `6/6` figure) 6-paper corpus recall.
+2. **Concept-Matched Non-Numeric & Numeric Example Playbook (`ScientificTutorEngine`):**
+   - Explicitly instructs Gemma 4 E2B **never** to look for examples inside the PDF, defaulting to **qualitative domain scenarios / input→output stories** (or *Old Approach vs. This Paper* contrasts) unless the question specifically asks for numbers (`prefersNumericExample`), in which case arithmetic is restricted to 1-step operations on `{0, 1, 2, 10}`.
+3. **3-Part 2B Equation Deconstructor + `EquationOperatorGuide` + `BasicArithmeticVerifier`:**
+   - Adds `EffectiveTurnMode.EQUATION_EXPLAIN` (*Plain-English Goal → Symbol & Operator Roles → Qualitative / 1-Step `{0, 1, 2, 10}` Intuition*, banning multi-row matrix arithmetic), assisted by `<1 ms` `buildEquationOperatorGuide` and verified post-generation by `<0.5 ms` `BasicArithmeticVerifier` (which deterministically catches slips like `4 + 15 + 18 = 211`).
+4. **Transparent Temporal Scope (`TEMPORAL_EXTERNAL`) & Labeled Background Math Helper (`BACKGROUND_MATH`):**
+   - `TEMPORAL_EXTERNAL` (`Offline Scope · Pre-Live Web` badge) reports what the paper achieved at publication time and notes that live 2026 / post-publication updates require online search.
+   - `BACKGROUND_MATH` (`Background Math · Not from Paper` badge) explains mathematical equations or concepts not defined inside the active PDF using plain-English symbol roles and 1-step basic math (while declining multi-step symbolic proofs/derivations outside 2B reliability, and continuing to abstain on unrelated non-math off-paper topics).
+
+
 
 

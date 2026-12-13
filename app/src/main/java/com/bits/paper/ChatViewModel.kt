@@ -8,6 +8,7 @@ import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.bits.paper.pdf2md.PdfMarkdownPipeline
+import com.bits.paper.rag.BasicArithmeticVerifier
 import com.bits.paper.rag.ChatModePreference
 import com.bits.paper.rag.ChunkKind
 import com.bits.paper.rag.ConceptExistenceGate
@@ -93,10 +94,11 @@ data class ChatMessage(
     val warmKvCacheHit: Boolean = false,
     val ttftMs: Long? = null,
     val ungroundedNumbers: List<String> = emptyList(),
+    val arithmeticCorrections: List<String> = emptyList(),
 )
 
 private const val DEFAULT_INPUT_HINT = "Paste an abstract to summarize"
-private const val PAPER_INPUT_HINT = "Ask facts or \"explain with a simpler example\""
+private const val PAPER_INPUT_HINT = "Ask anything about this paper, an equation, or an example"
 
 data class ChatUiState(
     val phase: ModelPhase = ModelPhase.MISSING,
@@ -546,7 +548,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             contextHasMath = hasMath,
                         )
 
-                        val figFile = if (effectiveMode == EffectiveTurnMode.OFF_PAPER_ABSTAIN) {
+                        val isOffPaperTurn = effectiveMode == EffectiveTurnMode.OFF_PAPER_ABSTAIN ||
+                            effectiveMode == EffectiveTurnMode.BACKGROUND_MATH
+
+                        val figFile = if (isOffPaperTurn) {
                             null
                         } else {
                             retrieved.figureAssetPath?.let { rel ->
@@ -556,7 +561,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
                         val targetKey = "${activeHybrid.tree.docId}:${retrieved.contextKey}"
                         val existingConv = conversation
-                        val canReuseKvCache = existingConv != null &&
+                        val canReuseKvCache = !isOffPaperTurn &&
+                            existingConv != null &&
                             existingConv.isAlive &&
                             activeConversationKey == targetKey &&
                             figFile == null &&
@@ -564,19 +570,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             activeConversationChars < 10_500
 
                         val modeBadge = when (effectiveMode) {
-                            EffectiveTurnMode.WORKED_EXAMPLE -> "Worked Example"
+                            EffectiveTurnMode.WORKED_EXAMPLE ->
+                                if (analysis.prefersNumericExample) "Worked Example" else "Illustrative Example"
                             EffectiveTurnMode.INTUITION_ANALOGY -> "Intuitive Analogy"
+                            EffectiveTurnMode.EQUATION_EXPLAIN -> "Equation Breakdown"
                             EffectiveTurnMode.COMPARE -> "Comparison"
+                            EffectiveTurnMode.TEMPORAL_EXTERNAL -> "Offline Scope · Pre-Live Web"
+                            EffectiveTurnMode.BACKGROUND_MATH -> "Background Math · Not from Paper"
                             EffectiveTurnMode.OFF_PAPER_ABSTAIN -> "Off-Paper Check"
                             EffectiveTurnMode.STRICT_FACT -> null
                         }
 
                         updateAssistantMessage(assistantId) {
                             it.copy(
-                                citation = if (effectiveMode == EffectiveTurnMode.OFF_PAPER_ABSTAIN) {
-                                    "Not in ${activeHybrid.tree.title}"
-                                } else {
-                                    retrieved.citationLabel
+                                citation = when (effectiveMode) {
+                                    EffectiveTurnMode.OFF_PAPER_ABSTAIN ->
+                                        "Not in ${activeHybrid.tree.title}"
+                                    EffectiveTurnMode.BACKGROUND_MATH ->
+                                        "General Math Intuition · Not in ${activeHybrid.tree.title}"
+                                    else -> retrieved.citationLabel
                                 },
                                 figureFilePath = figFile?.absolutePath,
                                 modeLabel = modeBadge,
@@ -593,19 +605,32 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         }
 
                         val finalReply = if (canReuseKvCache) {
-                            val extraDefs = activeHybrid.knowledgeIndex.formatDefinitionsBlock(
-                                defs = activeHybrid.knowledgeIndex.lookupRelevantDefinitions(
-                                    query = question,
-                                    evidenceSnippet = "",
-                                    maxItems = 3,
-                                ),
-                                maxChars = 240,
-                            )
+                            val extraDefs = buildString {
+                                val defs = activeHybrid.knowledgeIndex.formatDefinitionsBlock(
+                                    defs = activeHybrid.knowledgeIndex.lookupRelevantDefinitions(
+                                        query = question,
+                                        evidenceSnippet = "",
+                                        maxItems = 3,
+                                    ),
+                                    maxChars = 220,
+                                )
+                                if (defs.isNotBlank()) appendLine(defs)
+                                if (effectiveMode == EffectiveTurnMode.EQUATION_EXPLAIN) {
+                                    val guide = activeHybrid.knowledgeIndex.buildEquationOperatorGuide(
+                                        query = question,
+                                        evidenceSnippet = retrieved.expandedContextText,
+                                        maxItems = 3,
+                                    )
+                                    if (guide.isNotBlank()) append(guide)
+                                }
+                            }.trim()
                             val warmPrompt = ScientificPromptBuilder.buildWarmFollowUpPrompt(
                                 question = question,
                                 mode = effectiveMode,
                                 extraDefinitions = extraDefs,
                                 isOverviewContext = isOverviewContext,
+                                prefersNumericExample = analysis.prefersNumericExample,
+                                requestsComplexDerivation = analysis.requestsComplexMathDerivation,
                             )
                             val reply = streamReplyToMessage(existingConv, warmPrompt, assistantId, onFirstToken)
                             activeConversationTurns += 1
@@ -615,11 +640,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             val sampler = when (effectiveMode) {
                                 EffectiveTurnMode.STRICT_FACT,
                                 EffectiveTurnMode.COMPARE,
+                                EffectiveTurnMode.TEMPORAL_EXTERNAL,
                                 EffectiveTurnMode.OFF_PAPER_ABSTAIN ->
                                     SamplerConfig(topK = 24, temperature = 0.15, topP = 0.90)
+                                EffectiveTurnMode.EQUATION_EXPLAIN,
+                                EffectiveTurnMode.BACKGROUND_MATH ->
+                                    SamplerConfig(topK = 32, temperature = 0.20, topP = 0.90)
                                 EffectiveTurnMode.WORKED_EXAMPLE,
                                 EffectiveTurnMode.INTUITION_ANALOGY ->
-                                    SamplerConfig(topK = 40, temperature = 0.35, topP = 0.92)
+                                    SamplerConfig(topK = 40, temperature = 0.32, topP = 0.92)
                             }
                             newConversation(ScientificPromptBuilder.UNIFIED_SYSTEM_INSTRUCTION, sampler)
                             val firstPrompt = ScientificPromptBuilder.buildFirstTurnPrompt(
@@ -627,14 +656,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 question = question,
                                 mode = effectiveMode,
                                 isOverviewContext = isOverviewContext,
+                                prefersNumericExample = analysis.prefersNumericExample,
+                                requestsComplexDerivation = analysis.requestsComplexMathDerivation,
                             )
-                            if (figFile != null) {
-                                val contents = Contents.of(
-                                    Content.ImageBytes(figFile.readBytes()),
-                                    Content.Text(firstPrompt),
-                                )
+                            if (figFile != null || isOffPaperTurn) {
+                                val reply = if (figFile != null) {
+                                    val contents = Contents.of(
+                                        Content.ImageBytes(figFile.readBytes()),
+                                        Content.Text(firstPrompt),
+                                    )
+                                    streamReplyToMessage(checkNotNull(conversation), contents, assistantId, onFirstToken)
+                                } else {
+                                    streamReplyToMessage(checkNotNull(conversation), firstPrompt, assistantId, onFirstToken)
+                                }
                                 activeConversationKey = null
-                                streamReplyToMessage(checkNotNull(conversation), contents, assistantId, onFirstToken)
+                                reply
                             } else {
                                 activeConversationKey = targetKey
                                 val reply = streamReplyToMessage(checkNotNull(conversation), firstPrompt, assistantId, onFirstToken)
@@ -645,7 +681,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         }
 
                         val parsed = TutorResponseParser.parse(finalReply)
-                        val ungrounded = if (effectiveMode == EffectiveTurnMode.OFF_PAPER_ABSTAIN) {
+                        val ungrounded = if (isOffPaperTurn) {
                             emptyList()
                         } else {
                             NumericGroundingVerifier.findUngroundedPaperNumbers(
@@ -653,15 +689,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 evidenceText = retrieved.expandedContextText,
                             )
                         }
+                        val arithSlips = BasicArithmeticVerifier.findArithmeticSlips(
+                            exampleText = parsed.illustrativeZone ?: if (isOffPaperTurn) finalReply else "",
+                        )
 
                         updateAssistantMessage(assistantId) {
                             it.copy(
                                 ttftMs = firstTokenMs,
                                 ungroundedNumbers = ungrounded,
+                                arithmeticCorrections = arithSlips,
                             )
                         }
 
-                        if (effectiveMode != EffectiveTurnMode.OFF_PAPER_ABSTAIN) {
+                        if (!isOffPaperTurn) {
                             lastRetrievedContext = retrieved
                             val chips = FollowUpChipSuggester.suggest(
                                 lastMode = effectiveMode,

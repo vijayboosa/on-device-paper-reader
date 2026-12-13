@@ -256,6 +256,100 @@ class ScientificTutorAndEvidenceTest {
                 contextHasMath = false,
             ),
         )
+
+        // Open-ended achievement question ("What exactly is this paper trying to achieve?") also routes to overview
+        val qAchieve = ScientificQueryAnalyzer.analyze(
+            rawQuestion = "What exactly is this paper trying to achieve?",
+            hasPriorTurn = true,
+        )
+        assertTrue(qAchieve.isDocumentOverview)
+        assertFalse(qAchieve.isReferentialFollowUp)
+
+        // Every regular section retrieval ALSO carries the Always-On [Paper Thesis] card!
+        val secCtx = index.retrieve("What BLEU score did Transformer big achieve on English-to-German?")
+        assertTrue("Every retrieval pack should include [Paper Thesis]", secCtx.expandedContextText.contains("[Paper Thesis]"))
+        assertTrue(secCtx.expandedContextText.contains("dispensing with recurrence"))
+    }
+
+    @Test
+    fun build06TemporalScopeOffPaperBackgroundMathEquationExplainAndArithmeticVerifier() {
+        val md = $$$"""
+            <!-- page: 1 -->
+            # Attention Is All You Need
+            ## Abstract
+            We propose the Transformer, based solely on attention mechanisms.
+            <!-- page: 4 -->
+            ## 3.2 Attention
+            Scaled Dot-Product Attention is $\text{Attention}(Q, K, V) = \text{softmax}(\frac{QK^T}{\sqrt{d_k}})V$ (1).
+        """.trimIndent()
+        val tree = MarkdownDocumentChunker().chunk(md, docId = "1706")
+        val index = HybridDocumentIndex(tree)
+
+        // 1. Temporal / live 2026 web-state query -> TEMPORAL_EXTERNAL
+        val qTemporal = ScientificQueryAnalyzer.analyze(
+            rawQuestion = "Is this model still state-of-the-art today in 2026, or have newer papers beat it?",
+            hasPriorTurn = false,
+        )
+        assertEquals(ScientificQueryMode.TEMPORAL_EXTERNAL, qTemporal.detectedMode)
+        assertEquals(
+            EffectiveTurnMode.TEMPORAL_EXTERNAL,
+            ScientificQueryAnalyzer.resolveEffectiveMode(qTemporal, ChatModePreference.AUTO, conceptGrounded = true, contextHasMath = false),
+        )
+
+        // 2. Non-numeric vs numeric example preference
+        val qQualExample = ScientificQueryAnalyzer.analyze("Can you provide any example of how this works?", hasPriorTurn = true)
+        assertEquals(ScientificQueryMode.WORKED_EXAMPLE, qQualExample.detectedMode)
+        assertFalse("Should default to qualitative/scenario example when numbers aren't requested", qQualExample.prefersNumericExample)
+
+        val qNumExample = ScientificQueryAnalyzer.analyze("Give me an example plugging in tiny numbers.", hasPriorTurn = true)
+        assertEquals(ScientificQueryMode.WORKED_EXAMPLE, qNumExample.detectedMode)
+        assertTrue(qNumExample.prefersNumericExample)
+
+        // 3. In-paper Equation Explanation -> EQUATION_EXPLAIN + [Equation Operator Guide]
+        val qInEq = ScientificQueryAnalyzer.analyze("Explain the softmax equation in Section 3.2.", hasPriorTurn = false)
+        val eqCtx = index.retrieve(qInEq.rawQuestion)
+        assertTrue(eqCtx.expandedContextText.contains("[Equation Operator Guide]"))
+        assertEquals(ScientificQueryMode.EQUATION_EXPLAIN, qInEq.detectedMode)
+        assertEquals(
+            EffectiveTurnMode.EQUATION_EXPLAIN,
+            ScientificQueryAnalyzer.resolveEffectiveMode(qInEq, ChatModePreference.AUTO, conceptGrounded = true, contextHasMath = true),
+        )
+
+        // 4. Off-paper mathematical equation / concept -> BACKGROUND_MATH (instead of dead-end refusal!)
+        val qOffMath = ScientificQueryAnalyzer.analyze(
+            rawQuestion = $$$"""Explain this complex mathematical equation: $D_{KL}(P \parallel Q) = \sum_x P(x) \log \frac{P(x)}{Q(x)}$""",
+            hasPriorTurn = false,
+        )
+        val offMathCtx = index.retrieve(qOffMath.rawQuestion)
+        val offMathGrounded = ConceptExistenceGate.isConceptGroundedInPaper(qOffMath, offMathCtx, tree)
+        assertFalse(offMathGrounded)
+        assertTrue(qOffMath.isMathOrEquationQuery)
+        assertEquals(
+            EffectiveTurnMode.BACKGROUND_MATH,
+            ScientificQueryAnalyzer.resolveEffectiveMode(qOffMath, ChatModePreference.AUTO, offMathGrounded, contextHasMath = true),
+        )
+
+        // 5. Non-math unrelated off-paper trap ("CRISPR-Cas9") STILL abstains cleanly -> OFF_PAPER_ABSTAIN
+        val qCrispr = ScientificQueryAnalyzer.analyze(
+            rawQuestion = "Explain CRISPR-Cas9 guide RNA gene editing with a simple analogy.",
+            hasPriorTurn = false,
+        )
+        val crisprGrounded = ConceptExistenceGate.isConceptGroundedInPaper(qCrispr, index.retrieve(qCrispr.rawQuestion), tree)
+        assertFalse(crisprGrounded)
+        assertFalse(qCrispr.isMathOrEquationQuery)
+        assertEquals(
+            EffectiveTurnMode.OFF_PAPER_ABSTAIN,
+            ScientificQueryAnalyzer.resolveEffectiveMode(qCrispr, ChatModePreference.AUTO, crisprGrounded, contextHasMath = false),
+        )
+
+        // 6. BasicArithmeticVerifier catches our exact Run-1 2B mental-math slip (4 + 15 + 18 = 211) while passing valid math!
+        assertEquals(
+            emptyList<String>(),
+            BasicArithmeticVerifier.findArithmeticSlips("1 * 3 + 2 * 4 = 11 and 3 + 8 = 11"),
+        )
+        val slips = BasicArithmeticVerifier.findArithmeticSlips("Row 1 is 1 + 4 + 9 = 14, Row 2 is 4 + 15 + 18 = 211.")
+        assertEquals(1, slips.size)
+        assertTrue(slips.single().contains("expected 37"))
     }
 
     @Test

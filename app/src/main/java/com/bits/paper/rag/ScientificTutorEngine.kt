@@ -1,10 +1,15 @@
 package com.bits.paper.rag
 
+import kotlin.math.abs
+import kotlin.math.roundToLong
+
 enum class ScientificQueryMode {
     EXTRACTIVE_FACT,
     WORKED_EXAMPLE,
     INTUITION_ANALOGY,
+    EQUATION_EXPLAIN,
     COMPARE_SYNTHESIZE,
+    TEMPORAL_EXTERNAL,
 }
 
 enum class ChatModePreference(val label: String) {
@@ -17,7 +22,10 @@ enum class EffectiveTurnMode(val wireTag: String) {
     STRICT_FACT("STRICT_FACT"),
     WORKED_EXAMPLE("WORKED_EXAMPLE"),
     INTUITION_ANALOGY("INTUITION_ANALOGY"),
+    EQUATION_EXPLAIN("EQUATION_EXPLAIN"),
     COMPARE("COMPARE"),
+    TEMPORAL_EXTERNAL("TEMPORAL_EXTERNAL"),
+    BACKGROUND_MATH("BACKGROUND_MATH"),
     OFF_PAPER_ABSTAIN("OFF_PAPER_ABSTAIN"),
 }
 
@@ -28,6 +36,9 @@ data class QueryAnalysis(
     val cleanedRetrievalQuery: String,
     val topicTokens: List<String>,
     val isDocumentOverview: Boolean = false,
+    val prefersNumericExample: Boolean = false,
+    val isMathOrEquationQuery: Boolean = false,
+    val requestsComplexMathDerivation: Boolean = false,
 )
 
 data class ParsedTutorReply(
@@ -44,15 +55,22 @@ data class FollowUpChip(
 
 /**
  * Zero-LLM (<0.5 ms) scientific query intent classifier, anaphora carryover detector,
- * and retrieval query de-noiser tailored for research-paper reading.
+ * temporal/math scope analyzer, and retrieval query de-noiser tailored for research papers.
  */
 object ScientificQueryAnalyzer {
 
     private val WORKED_EXAMPLE_REGEX = Regex(
-        """\b(?:simpler?\s+examples?|simple\s+examples?|concrete\s+examples?|toy\s+examples?|worked\s+examples?|numeric(?:al)?\s+examples?|""" +
-            """(?:with|using|via)\s+an?\s+(?:[a-z-]+,?\s+){0,3}examples?|give\s+(?:me\s+)?an?\s+(?:[a-z-]+,?\s+){0,3}examples?|""" +
+        """\b(?:simpler?\s+examples?|simple\s+examples?|concrete\s+examples?|specific\s+examples?|any\s+examples?|""" +
+            """toy\s+examples?|worked\s+examples?|numeric(?:al)?\s+examples?|real[- ]world\s+examples?|""" +
+            """(?:with|using|via)\s+(?:any\s+|an?\s+)(?:[a-z-]+,?\s+){0,3}examples?|""" +
+            """(?:give|provide|show|create|make|share)\s+(?:me\s+)?(?:any\s+|an?\s+)(?:[a-z-]+,?\s+){0,3}examples?|""" +
             """for\s+example|step[- ]by[- ]step|walk(?:\s+me)?\s+through|plug(?:ging)?\s+in\s+numbers?|""" +
-            """toy\s+math|small\s+numbers?|illustrate\s+how)\b""",
+            """toy\s+math|small\s+numbers?|illustrate\s+(?:how|this|that|it|with))\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val EXPLICIT_NUMERIC_EXAMPLE_REGEX = Regex(
+        """\b(?:numeric(?:al)?|numbers?|toy\s+math|matrices|matrix\s+dimensions?|vectors?|plug(?:ging)?\s+in|t\s*=\s*\d+|2x2|step\s+t)\b""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -64,13 +82,45 @@ object ScientificQueryAnalyzer {
         RegexOption.IGNORE_CASE,
     )
 
+    private val EQUATION_EXPLAIN_REGEX = Regex(
+        """(?:\b(?:explain|break\s+down|walk\s+through|help\s+me\s+understand|meaning\s+of|what\s+(?:is|does))\b.*\b(?:equation|eq\.|formula|mathematical\s+expression|math\s+behind)\b|""" +
+            """\b(?:equation|eq\.|formula)\s*\(?\d+[a-z]?\)?\s*(?:mean|work|compute|do)\b|""" +
+            """\\(?:frac|sqrt|sum|prod|int|nabla|mathbb|mathcal)\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val GENERAL_MATH_CONCEPT_REGEX = Regex(
+        """(?:\b(?:equation|formula|math(?:ematical)?|calculus|derivative|gradient|integral|jacobian|hessian|""" +
+            """eigenvalue|eigenvector|svd|matrix|matrices|dot\s+product|cross\s+product|softmax|sigmoid|""" +
+            """kl\s+divergence|cross[- ]entropy|bayes|markov|fourier|laplace|norm|variance|covariance|""" +
+            """logarithm|exponential|probability\s+distribution|theorem|lemma)\b|""" +
+            """\\(?:frac|sqrt|sum|prod|int|nabla)\b|[∑∏∫√∇])""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val COMPLEX_MATH_DERIVATION_REGEX = Regex(
+        """\b(?:prove\s+that|formal\s+proof|derive\s+the|closed[- ]form\s+solution|solve\s+(?:this|the)\s+(?:differential|integral|pde|ode)|""" +
+            """compute\s+the\s+(?:exact\s+)?(?:integral|eigenvalues|inverse\s+of))\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val TEMPORAL_EXTERNAL_REGEX = Regex(
+        """(?:\b(?:still|currently|today|nowadays|right\s+now)\s+(?:the\s+)?(?:state[- ]of[- ]the[- ]art|sota|best|leading|widely\s+used)\b|""" +
+            """\b(?:current|latest|today's)\s+(?:state(?:\s+of\s+the\s+art)?|sota|status|standing|citations?)\b|""" +
+            """\bin\s+202[5-9]\b|""" +
+            """\bhow\s+many\s+citations\s+does\s+(?:this|it)\s+have\b|""" +
+            """\b(?:newer|recent|later|subsequent|follow[- ]up)\s+(?:papers?|models?|versions?|methods?|works?)\s+(?:since|after|that\s+beat|outperform|surpass|replace)\b|""" +
+            """\bwhat\s+(?:has\s+)?(?:happened|changed|come\s+out)\s+(?:since|after)\s+(?:this\s+paper|publication)\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val COMPARE_REGEX = Regex(
         """\b(?:compare|comparison|difference\s+between|differ(?:s)?\s+from|versus|vs\.?|trade-?offs?|compare\s+(?:top\s+)?rows)\b""",
         RegexOption.IGNORE_CASE,
     )
 
     private val EXPLICIT_NUMBERED_TARGET_REGEX = Regex(
-        """\b(?:Tables?|Fig(?:ure|\.)?s?|Sections?|Sec\.|Equations?|Eq\.|Algorithms?|Alg\.)\s*(\d+|[IVXLCDM]+)\b""",
+        """\b(?:Tables?|Fig(?:ure|\.)?s?|Sections?|Sec\.|Equations?|Eq\.|Algorithms?|Alg\.)\s*\(?(\d+|[IVXLCDM]+)\)?\b""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -86,12 +136,14 @@ object ScientificQueryAnalyzer {
     )
 
     private val DOCUMENT_OVERVIEW_REGEX = Regex(
-        """(?:\bwhat\s+is\s+(?:this|the)\s+(?:doc|document|paper|pdf|article|research|study|work|manuscript)\s+about\b|""" +
-            """\bwhat\s+(?:does|is)\s+(?:this|the)\s+(?:doc|document|paper|pdf|article|research|study|work|manuscript)\s+(?:propos(?:e|ing)|present(?:ing)?|introduc(?:e|ing)|do(?:ing)?|solv(?:e|ing)|show(?:ing)?|cover(?:ing)?)\b|""" +
-            """\bexplain\s+(?:what\s+)?(?:this|the)\s+(?:doc|document|paper|pdf|article|research|study|work|manuscript)(?:'s\s+(?:core\s+|main\s+)?(?:method|idea|approach|research))?\b|""" +
+        """(?:\bwhat\s+is\s+(?:this|the)(?:\s+(?:doc|document|paper|pdf|article|research|study|work|manuscript))?\s+about\b|""" +
+            """\bwhat\s+(?:exactly\s+)?(?:is|are)\s+(?:this|the|they|the\s+authors?)(?:\s+(?:doc|document|paper|pdf|article|research|study|work|manuscript))?\s+trying\s+to\s+(?:achieve|accomplish|solve|do|show|prove)\b|""" +
+            """\bwhat\s+(?:does|is)\s+(?:this|the)\s+(?:doc|document|paper|pdf|article|research|study|work|manuscript)\s+(?:propos(?:e|ing)|present(?:ing)?|introduc(?:e|ing)|do(?:ing)?|solv(?:e|ing)|show(?:ing)?|cover(?:ing)?|achiev(?:e|ing))\b|""" +
+            """\bexplain\s+(?:what\s+)?(?:this|the)\s+(?:doc|document|paper|pdf|article|research|study|work|manuscript)(?:'s\s+(?:core\s+|main\s+)?(?:method|idea|approach|research|goal))?\b|""" +
             """\b(?:give|tell|provide|write)?\s*(?:me\s+)?(?:an?\s+)?(?:brief\s+|short\s+|quick\s+|high[- ]level\s+)?(?:overview|summary|tl;?dr|gist|big\s+picture)(?:\s+of\s+(?:this|the)\s+(?:doc|document|paper|pdf|article|research|study|work|manuscript))?\b|""" +
-            """\bwhat\s+(?:is|are)\s+the\s+(?:main|core|key|central|primary)\s+(?:idea|goal|purpose|contribution|problem|topic|thesis|takeaway|focus)s?(?:\s+of\s+(?:this|the)\s+(?:doc|document|paper|pdf|article|research|study|work|manuscript))?\b|""" +
+            """\bwhat\s+(?:is|are)\s+the\s+(?:main|core|key|central|primary|overall)\s+(?:idea|goal|aim|objective|purpose|contribution|problem|topic|thesis|takeaway|focus|motivation)s?(?:\s+of\s+(?:this|the)\s+(?:doc|document|paper|pdf|article|research|study|work|manuscript))?\b|""" +
             """\bwhat\s+problem\s+does\s+(?:this|the)\s+(?:doc|document|paper|pdf|article|research|study|work|manuscript)\s+(?:solve|address|tackle)\b|""" +
+            """\bwhy\s+(?:did\s+the\s+authors?|was\s+this\s+paper)\s+(?:write|create|build|propose|introduce)\b|""" +
             """\bsummarize\s+(?:this|the)\s+(?:doc|document|paper|pdf|article|research|study|work|manuscript)\b)""",
         RegexOption.IGNORE_CASE,
     )
@@ -100,8 +152,8 @@ object ScientificQueryAnalyzer {
     private val WRAPPER_PHRASES = listOf(
         Regex("""\b(?:can|could|would)\s+you\s+(?:please\s+)?""", RegexOption.IGNORE_CASE),
         Regex("""\bplease\b""", RegexOption.IGNORE_CASE),
-        Regex("""\b(?:with|using|via|by\s+giving)\s+an?\s+(?:simpler?|simple|easy|concrete|small|toy|worked|numerical)?\s*(?:example|analogy|walkthrough)s?\b""", RegexOption.IGNORE_CASE),
-        Regex("""\bgive\s+(?:me\s+)?an?\s+(?:simpler?|simple|easy|concrete|small|toy|worked|numerical)?\s*(?:example|analogy|walkthrough|intuition)s?\s*(?:of|for|about|on)?\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:with|using|via|by\s+giving)\s+(?:any\s+|an?\s+)(?:simpler?|simple|easy|concrete|specific|small|toy|worked|numerical|real[- ]world)?\s*(?:example|analogy|walkthrough)s?\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:give|provide|show|create|make)\s+(?:me\s+)?(?:any\s+|an?\s+)(?:simpler?|simple|easy|concrete|specific|small|toy|worked|numerical|real[- ]world)?\s*(?:example|analogy|walkthrough|intuition)s?\s*(?:of|for|about|on)?\b""", RegexOption.IGNORE_CASE),
         Regex("""\b(?:simpler?|simple|toy|worked|numerical)\s+(?:math\s+)?(?:example|walkthrough)s?\s*(?:of|for|about|on)?\b""", RegexOption.IGNORE_CASE),
         Regex("""\b(?:intuitive\s+)?analog(?:y|ies)\s*(?:of|for|about|on)?\b""", RegexOption.IGNORE_CASE),
         Regex("""\bin\s+(?:simple(?:r)?|plain|easy|layman(?:'s)?)\s+(?:terms|english|language|words)\b""", RegexOption.IGNORE_CASE),
@@ -113,12 +165,13 @@ object ScientificQueryAnalyzer {
 
     private val GENERIC_META_TOKENS = setOf(
         "explain", "explanation", "describe", "clarify", "simplify", "simpler", "simple",
-        "example", "examples", "toy", "worked", "numerical", "number", "numbers", "math",
+        "example", "examples", "toy", "worked", "numerical", "number", "numbers", "math", "mathematical",
         "analogy", "analogies", "intuition", "intuitive", "plain", "english", "terms",
         "step", "steps", "walk", "walkthrough", "through", "mean", "means", "meaning",
         "concept", "idea", "method", "mechanism", "formula", "equation", "section", "paper",
         "doc", "document", "pdf", "article", "research", "study", "work", "manuscript",
-        "about", "overview", "summary", "summarize", "tldr", "gist",
+        "about", "overview", "summary", "summarize", "tldr", "gist", "trying", "achieve", "accomplish",
+        "goal", "aim", "objective", "purpose", "provide", "specific", "create", "complex",
         "part", "point", "above", "previous", "same", "more", "easier", "understand",
         "give", "show", "tell", "help", "define", "symbols", "symbol", "rows", "row",
         "top", "key", "compare", "comparison", "why", "work", "works", "used", "using",
@@ -127,9 +180,15 @@ object ScientificQueryAnalyzer {
 
     fun analyze(rawQuestion: String, hasPriorTurn: Boolean): QueryAnalysis {
         val trimmed = rawQuestion.trim()
+        val prefersNumeric = EXPLICIT_NUMERIC_EXAMPLE_REGEX.containsMatchIn(trimmed)
+        val isMathQuery = GENERAL_MATH_CONCEPT_REGEX.containsMatchIn(trimmed)
+        val isComplexDerivation = COMPLEX_MATH_DERIVATION_REGEX.containsMatchIn(trimmed)
+
         val mode = when {
+            TEMPORAL_EXTERNAL_REGEX.containsMatchIn(trimmed) -> ScientificQueryMode.TEMPORAL_EXTERNAL
             WORKED_EXAMPLE_REGEX.containsMatchIn(trimmed) -> ScientificQueryMode.WORKED_EXAMPLE
             INTUITION_ANALOGY_REGEX.containsMatchIn(trimmed) -> ScientificQueryMode.INTUITION_ANALOGY
+            EQUATION_EXPLAIN_REGEX.containsMatchIn(trimmed) -> ScientificQueryMode.EQUATION_EXPLAIN
             COMPARE_REGEX.containsMatchIn(trimmed) -> ScientificQueryMode.COMPARE_SYNTHESIZE
             else -> ScientificQueryMode.EXTRACTIVE_FACT
         }
@@ -159,6 +218,9 @@ object ScientificQueryAnalyzer {
             cleanedRetrievalQuery = cleaned.ifBlank { trimmed },
             topicTokens = topicTokens,
             isDocumentOverview = isDocOverview,
+            prefersNumericExample = prefersNumeric,
+            isMathOrEquationQuery = isMathQuery,
+            requestsComplexMathDerivation = isComplexDerivation,
         )
     }
 
@@ -186,41 +248,66 @@ object ScientificQueryAnalyzer {
         conceptGrounded: Boolean,
         contextHasMath: Boolean,
     ): EffectiveTurnMode {
+        if (analysis.detectedMode == ScientificQueryMode.TEMPORAL_EXTERNAL) {
+            return EffectiveTurnMode.TEMPORAL_EXTERNAL
+        }
+
         val desired = when (preference) {
             ChatModePreference.STRICT_FACTS -> ScientificQueryMode.EXTRACTIVE_FACT
             ChatModePreference.EXPLAIN_TUTOR -> when (analysis.detectedMode) {
                 ScientificQueryMode.INTUITION_ANALOGY -> ScientificQueryMode.INTUITION_ANALOGY
                 ScientificQueryMode.WORKED_EXAMPLE -> ScientificQueryMode.WORKED_EXAMPLE
+                ScientificQueryMode.EQUATION_EXPLAIN -> ScientificQueryMode.EQUATION_EXPLAIN
                 else -> if (contextHasMath) ScientificQueryMode.WORKED_EXAMPLE else ScientificQueryMode.INTUITION_ANALOGY
             }
             ChatModePreference.AUTO -> analysis.detectedMode
         }
 
-        // Concept-Existence Gate: never invent teaching examples for off-paper topics!
-        if ((desired == ScientificQueryMode.WORKED_EXAMPLE || desired == ScientificQueryMode.INTUITION_ANALOGY) &&
-            !conceptGrounded
-        ) {
-            return EffectiveTurnMode.OFF_PAPER_ABSTAIN
+        // Off-paper routing:
+        //  - If the user asks about a mathematical equation or foundational math concept NOT defined
+        //    verbatim in the active paper, help them understand it via basic-math intuition under a
+        //    transparent `BACKGROUND_MATH` badge instead of a dead-end refusal!
+        //  - If the user asks for an example/analogy of an unrelated non-math topic (e.g. CRISPR-Cas9
+        //    on an optimization paper, or quantum teleportation on ResNet), abstain cleanly!
+        if (!conceptGrounded) {
+            if (analysis.isMathOrEquationQuery &&
+                preference != ChatModePreference.STRICT_FACTS
+            ) {
+                return EffectiveTurnMode.BACKGROUND_MATH
+            }
+            if (desired == ScientificQueryMode.WORKED_EXAMPLE ||
+                desired == ScientificQueryMode.INTUITION_ANALOGY ||
+                desired == ScientificQueryMode.EQUATION_EXPLAIN
+            ) {
+                return EffectiveTurnMode.OFF_PAPER_ABSTAIN
+            }
         }
 
         return when (desired) {
             ScientificQueryMode.EXTRACTIVE_FACT -> EffectiveTurnMode.STRICT_FACT
             ScientificQueryMode.WORKED_EXAMPLE -> EffectiveTurnMode.WORKED_EXAMPLE
             ScientificQueryMode.INTUITION_ANALOGY -> EffectiveTurnMode.INTUITION_ANALOGY
+            ScientificQueryMode.EQUATION_EXPLAIN -> EffectiveTurnMode.EQUATION_EXPLAIN
             ScientificQueryMode.COMPARE_SYNTHESIZE -> EffectiveTurnMode.COMPARE
+            ScientificQueryMode.TEMPORAL_EXTERNAL -> EffectiveTurnMode.TEMPORAL_EXTERNAL
         }
     }
 }
 
 /**
  * Verifies that a user's explanation request actually corresponds to a concept present in the
- * active paper before allowing pedagogical example/analogy generation.
+ * active paper before claiming paper-grounded provenance.
  */
 object ConceptExistenceGate {
     private val GENERIC_ACADEMIC_WORDS = setOf(
         "state", "guide", "model", "models", "system", "systems", "method", "methods",
         "process", "data", "step", "steps", "value", "values", "level", "form", "part",
         "task", "tasks", "score", "scores", "network", "networks", "function", "paper",
+        "equation", "formula", "matrix", "vector", "theorem", "proof", "complex",
+        // LaTeX command words that otherwise collide with ordinary English words ("parallel", "sum", "log")
+        "frac", "dfrac", "tfrac", "sqrt", "sum", "prod", "int", "parallel", "log", "ln", "exp",
+        "sin", "cos", "tan", "min", "max", "left", "right", "cdot", "times", "text", "tex",
+        "mathrm", "mathbf", "mathbb", "mathcal", "operatorname", "begin", "end",
     )
 
     fun isConceptGroundedInPaper(
@@ -232,9 +319,20 @@ object ConceptExistenceGate {
             return true
         }
         if (analysis.isReferentialFollowUp) return true
+        // Explicit numbered target ("Equation (1)", "Table 3", "Figure 2") present in query
+        if (Regex("""\b(?:Table|Fig(?:ure|\.)?|Section|Sec\.|Equation|Eq\.)\s*\(?\d+""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(analysis.rawQuestion)
+        ) {
+            return true
+        }
         if (analysis.topicTokens.isEmpty()) return true
 
-        val evidenceTokens = ScientificTokenizer.tokenize(retrieved.expandedContextText).toHashSet()
+        // Check ONLY actual paper text (primary section + top retrieved chunks), never synthetic [Equation Operator Guide] hints!
+        val rawPaperEvidence = buildString {
+            appendLine(retrieved.primarySection.body)
+            retrieved.hits.forEach { appendLine(it.chunk.rawText) }
+        }
+        val evidenceTokens = ScientificTokenizer.tokenize(rawPaperEvidence).toHashSet()
         val evidenceCanonical = evidenceTokens.map { PaperKnowledgeIndex.canonicalSymbolKey(it) }.toHashSet()
         val headingTokens = tree.sections
             .flatMap { ScientificTokenizer.tokenize(it.title) }
@@ -251,11 +349,9 @@ object ConceptExistenceGate {
                 canon in evidenceCanonical ||
                 canon in defKeys
         }
-        // Require at least half of the distinct concept tokens to appear in the retrieved evidence/headings/glossary
         val requiredMatches = (specificTopicTokens.size + 1) / 2
         if (matchedTopicCount >= requiredMatches) return true
 
-        // Allow strong dense semantic match when user paraphrases without exact lexical overlap
         val topDenseScore = retrieved.hits.firstOrNull()?.denseScore ?: 0f
         return matchedTopicCount >= 1 && topDenseScore >= 0.72f
     }
@@ -265,55 +361,57 @@ object ScientificPromptBuilder {
 
     /**
      * Compact, invariant system contract kept identical across Turn 1 and warm-KV-cache follow-up
-     * turns so the `Conversation` never needs re-initialization when switching between strict facts
-     * and worked examples on the same paper section.
-     *
-     * IMPORTANT (Gemma 4 E2B 2B-model finding): Never list multiple numbered mode templates inside
-     * the system prompt — a 2B model will echo the template headers and generate all modes sequentially.
-     * Instead, keep the invariant grounding contract here and pass ONLY the active turn's instruction
-     * in the user turn below.
+     * turns so the `Conversation` never needs re-initialization when switching between modes.
      */
     val UNIFIED_SYSTEM_INSTRUCTION = """
         You are an offline scientific research-paper reading assistant and tutor.
-        Ground every claim about the paper strictly in the provided [Paper Evidence] (and attached figure if present), citing exact symbols and numbers without inventing paper results.
+        Ground all factual claims and numbers about the active paper strictly in the provided [Paper Evidence] (and attached figure if present), never inventing paper metrics.
         Follow the Turn Instruction at the end of each user message and answer ONLY for that single request.
     """.trimIndent()
 
     private fun turnInstructionFor(
         mode: EffectiveTurnMode,
         isOverviewContext: Boolean,
+        prefersNumericExample: Boolean,
+        requestsComplexDerivation: Boolean,
     ): String = when (mode) {
         EffectiveTurnMode.STRICT_FACT -> if (isOverviewContext) {
-            "Turn Instruction: Explain clearly in 3-5 sentences what this research paper is about — the core problem it addresses, " +
-                "the main architecture or method it proposes, and its headline findings — using ONLY the [Paper Evidence] above. " +
+            "Turn Instruction: Explain clearly in 3-5 sentences what this research paper is about and trying to achieve — " +
+                "the core problem it addresses, the main architecture or method it proposes, and its headline findings — using the [Paper Evidence] above. " +
                 "Reply in plain paragraphs ONLY; do NOT output 'From the Paper' or 'Illustrative Example' headings on this turn."
         } else {
-            "Turn Instruction: Answer concisely in 2-5 ordinary sentences using ONLY the [Paper Evidence] above. " +
-                "Cite exact numbers, formulas, and facts from the evidence. " +
+            "Turn Instruction: Answer clearly in 2-5 ordinary sentences based on the [Paper Evidence] above (including [Paper Thesis] and retrieved sections). " +
+                "Cite exact numbers, formulas, and facts when present, and synthesize how or why the paper's mechanism works if the question is conceptual. " +
                 "Reply in plain paragraphs ONLY; do NOT output 'From the Paper' or 'Illustrative Example' headings unless asked. " +
-                "If the [Paper Evidence] does not contain the answer, state clearly in 1-2 sentences that the paper context does not contain it."
+                "If the paper genuinely does not test or cover the requested detail, state clearly in 1-2 sentences that this paper does not report it."
         }
 
         EffectiveTurnMode.WORKED_EXAMPLE -> if (isOverviewContext) {
             "Turn Instruction: Reply using ONLY these two plain-text section headings (no markdown # or **):\n" +
                 "From the Paper\n" +
-                "Explain clearly what this research paper is about — the core problem it addresses, the main architecture or method it introduces, and its headline findings — in 3-4 clear sentences using ONLY the [Paper Evidence].\n\n" +
+                "Explain clearly what this research paper is about and trying to achieve — the core problem, the main method or architecture, and its headline result — in 3-4 sentences using ONLY the [Paper Evidence].\n\n" +
                 "Illustrative Example (Not from Paper)\n" +
-                "Create one concrete, easy-to-follow real-world mini example or input -> output scenario showing what this paper's core method actually does on a sample task (for example, how it processes a short sample sentence, image, or training step in practice compared to older methods). Invent simple illustrative inputs freely from your understanding of the paper's research — NEVER refuse or claim the evidence lacks a procedure or example."
+                "Do NOT look for an example inside the PDF. Create one concrete, easy-to-follow real-world scenario or 'Old Approach vs. This Paper's Approach' walkthrough showing what the paper's core idea actually does on a relatable sample task (such as a sample sentence, clinical/domain case, image, or system workflow — no fake numbers needed unless helpful). NEVER refuse or claim the evidence lacks a procedure or example."
+        } else if (prefersNumericExample) {
+            "Turn Instruction: Reply using ONLY these two plain-text section headings (no markdown # or **):\n" +
+                "From the Paper\n" +
+                "Explain the exact formula, update rule, or mechanism and its symbol meanings in 2-4 clear sentences using ONLY the [Paper Evidence].\n\n" +
+                "Illustrative Example (Not from Paper)\n" +
+                "Walk through one short, 1-step basic arithmetic example using ONLY tiny simple numbers (such as 0, 1, 2, or 10, or a 2-element vector) to show how the formula works. Keep calculations strictly to simple 1-step addition/multiplication so every number is 100% exact — avoid multi-row matrix multiplications or complex decimal roots."
         } else {
             "Turn Instruction: Reply using ONLY these two plain-text section headings (no markdown # or **):\n" +
                 "From the Paper\n" +
-                "Explain the mechanism, concept, procedure, formula, or table finding in 2-4 clear sentences using ONLY the [Paper Evidence].\n\n" +
+                "Explain the concept, mechanism, procedure, or formula in 2-4 clear sentences using ONLY the [Paper Evidence].\n\n" +
                 "Illustrative Example (Not from Paper)\n" +
-                "Walk through one short, concrete worked toy example — using tiny numbers or 2x2 matrices when an equation is present, a sample sentence / trace when procedural, OR a concrete mini input -> output scenario showing what the concept or architecture does in practice when no equation is present. Invent simple toy inputs freely to illustrate how the paper's idea works — NEVER refuse or claim the evidence lacks a procedure or example."
+                "Do NOT search the PDF for an example — create one yourself matched to the concept: if it is an architecture, workflow, or qualitative idea, walk through a concrete real-world scenario or sample input -> output story (no fake numbers required); if it is an equation, use tiny 1-step numbers (like 0, 1, 2, or 10) to show how it behaves. NEVER refuse or claim the evidence lacks an example."
         }
 
         EffectiveTurnMode.INTUITION_ANALOGY -> if (isOverviewContext) {
             "Turn Instruction: Reply using ONLY these two plain-text section headings (no markdown # or **):\n" +
                 "From the Paper\n" +
-                "Explain clearly what this research paper is about — the problem it solves and the main idea it proposes — in 3-4 clear sentences using ONLY the [Paper Evidence].\n\n" +
+                "Explain clearly what this research paper is trying to achieve and its core idea in 3-4 sentences using ONLY the [Paper Evidence].\n\n" +
                 "Illustrative Example (Not from Paper)\n" +
-                "Give one concrete, intuitive everyday analogy or mini scenario illustrating the paper's core idea so anyone can grasp how it works, ending with one sentence noting where the analogy stops compared to the actual model. NEVER refuse to give an example."
+                "Give one concrete, intuitive everyday analogy or mini story illustrating the paper's core idea so anyone can grasp it, ending with one sentence noting where the analogy stops compared to the actual model."
         } else {
             "Turn Instruction: Reply using ONLY these two plain-text section headings (no markdown # or **):\n" +
                 "From the Paper\n" +
@@ -322,8 +420,26 @@ object ScientificPromptBuilder {
                 "Give one short, concrete intuition or everyday analogy clarifying how the mechanism works, ending with one sentence noting where the analogy stops compared to the actual model."
         }
 
+        EffectiveTurnMode.EQUATION_EXPLAIN ->
+            "Turn Instruction: Reply using ONLY these two plain-text section headings (no markdown # or **):\n" +
+                "From the Paper\n" +
+                "First state in 1 plain sentence what the equation computes overall (input -> output), then explain what each symbol and operator in the equation does using the [Paper Evidence] and any [Paper Notation & Definitions] / [Equation Operator Guide] above.\n\n" +
+                "Illustrative Example (Not from Paper)\n" +
+                "Give a simple basic-math intuition for why the equation is structured this way — explain what happens qualitatively when a key term grows large vs. zero, using at most 1-step basic arithmetic with tiny numbers (0, 1, 2, or 10). Do NOT attempt multi-row matrix multiplication, multi-step decimal roots/exponentials, or formal proofs."
+
         EffectiveTurnMode.COMPARE ->
             "Turn Instruction: Compare the requested methods, sections, or table rows concisely using ONLY exact facts and numbers from the [Paper Evidence]. Reply without an 'Illustrative Example' heading unless asked."
+
+        EffectiveTurnMode.TEMPORAL_EXTERNAL ->
+            "Turn Instruction: Answer in 2-4 helpful sentences: first state what benchmark results, baselines, or state-of-the-art claims this paper reported at the time it was written using ONLY the [Paper Evidence]; second, state clearly that because this reader operates 100% offline on the PDF, checking post-publication developments, newer papers, or live 2026 standings requires an online search."
+
+        EffectiveTurnMode.BACKGROUND_MATH -> if (requestsComplexDerivation) {
+            "Turn Instruction: Note in 1 sentence that this mathematical problem is not derived inside the active paper. " +
+                "Then explain in plain English what the mathematical terms/equation mean conceptually using basic intuition, and state honestly that multi-step symbolic proofs or complex numerical derivations are outside this offline 2B reading assistant's reliable arithmetic scope."
+        } else {
+            "Turn Instruction: Note briefly in 1 sentence that this mathematical expression or concept is general background knowledge not defined directly in the active paper. " +
+                "Then break down what each symbol or operator means in plain English and illustrate the intuition using simple 1-step basic math (e.g., 0, 1, 2, or 10) without complex multi-step calculations."
+        }
 
         EffectiveTurnMode.OFF_PAPER_ABSTAIN ->
             "Turn Instruction: State clearly in 1-2 sentences that the active paper does not cover this topic, so no paper-grounded explanation or example can be provided."
@@ -334,17 +450,28 @@ object ScientificPromptBuilder {
         question: String,
         mode: EffectiveTurnMode,
         isOverviewContext: Boolean = false,
+        prefersNumericExample: Boolean = false,
+        requestsComplexDerivation: Boolean = false,
     ): String = buildString {
-        appendLine("[Paper Evidence]")
-        appendLine(evidenceText.trim())
-        appendLine()
+        if (mode != EffectiveTurnMode.BACKGROUND_MATH) {
+            appendLine("[Paper Evidence]")
+            appendLine(evidenceText.trim())
+            appendLine()
+        }
         appendLine("Question: ${question.trim()}")
         appendLine()
-        append(turnInstructionFor(mode, isOverviewContext))
+        append(
+            turnInstructionFor(
+                mode = mode,
+                isOverviewContext = isOverviewContext,
+                prefersNumericExample = prefersNumericExample,
+                requestsComplexDerivation = requestsComplexDerivation,
+            )
+        )
     }
 
     /**
-     * Compact (~45-85 token) follow-up prompt sent into an already-warm GPU KV-cache
+     * Compact (~45-95 token) follow-up prompt sent into an already-warm GPU KV-cache
      * when the active `Conversation` already holds `[Paper Evidence]` for this section.
      */
     fun buildWarmFollowUpPrompt(
@@ -352,6 +479,8 @@ object ScientificPromptBuilder {
         mode: EffectiveTurnMode,
         extraDefinitions: String = "",
         isOverviewContext: Boolean = false,
+        prefersNumericExample: Boolean = false,
+        requestsComplexDerivation: Boolean = false,
     ): String = buildString {
         if (extraDefinitions.isNotBlank()) {
             appendLine(extraDefinitions.trim())
@@ -359,7 +488,14 @@ object ScientificPromptBuilder {
         }
         appendLine("Follow-up Question (use the [Paper Evidence] earlier in this conversation): ${question.trim()}")
         appendLine()
-        append(turnInstructionFor(mode, isOverviewContext))
+        append(
+            turnInstructionFor(
+                mode = mode,
+                isOverviewContext = isOverviewContext,
+                prefersNumericExample = prefersNumericExample,
+                requestsComplexDerivation = requestsComplexDerivation,
+            )
+        )
     }
 
     private val HTML_TAG_STRIP_REGEX = Regex("""</?[a-zA-Z!][^>]*>""")
@@ -380,7 +516,7 @@ object TutorResponseParser {
         RegexOption.IGNORE_CASE,
     )
     private val ILLUSTRATIVE_HEADER = Regex(
-        """^\s*(?:#{1,3}\s*)?(?:\*\*)?(?:Illustrative Example|Simpler? Example|Worked (?:Toy )?Example|Intuitive Analogy)(?:\s*\([^)]*\))?(?:\*\*)?\s*:?\s*$""",
+        """^\s*(?:#{1,3}\s*)?(?:\*\*)?(?:Illustrative Example|Simpler? Example|Worked (?:Toy )?Example|Intuitive Analogy|Simple Intuition)(?:\s*\([^)]*\))?(?:\*\*)?\s*:?\s*$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -456,6 +592,81 @@ object NumericGroundingVerifier {
     }
 }
 
+/**
+ * Deterministic (<0.5 ms) basic arithmetic verifier for 2B SLM illustrative examples:
+ * catches mental-arithmetic slips (like `4 + 15 + 18 = 211` or `3 * 4 = 15`) inside
+ * generated toy examples before the user trusts a miscalculated number.
+ */
+object BasicArithmeticVerifier {
+    private val EXPR_EQ_RESULT_REGEX = Regex(
+        """(?<![A-Za-z0-9_.\^])(-?\d+(?:\.\d+)?(?:\s*(?:\+|-|−|\*|×|\\times|\\cdot|/)\s*-?\d+(?:\.\d+)?)+)\s*=\s*(-?\d+(?:\.\d+)?)(?!\.\d|[A-Za-z0-9_\^%])"""
+    )
+    private val OP_TOKEN_REGEX = Regex("""(-?\d+(?:\.\d+)?)|(\+|-|−|\*|×|\\times|\\cdot|/)""")
+
+    fun findArithmeticSlips(exampleText: String): List<String> {
+        if (exampleText.isBlank()) return emptyList()
+        val slips = mutableListOf<String>()
+        for (m in EXPR_EQ_RESULT_REGEX.findAll(exampleText)) {
+            val lhs = m.groupValues[1]
+            val rhsStr = m.groupValues[2]
+            val rhs = rhsStr.toDoubleOrNull() ?: continue
+            val expected = evalSimpleArithmetic(lhs) ?: continue
+            val tol = if (rhsStr.contains('.')) 0.06 else 0.001
+            if (abs(expected - rhs) > tol) {
+                val fmtExpected = if (abs(expected - expected.roundToLong()) < 1e-6) {
+                    expected.roundToLong().toString()
+                } else {
+                    String.format(java.util.Locale.US, "%.3f", expected).trimEnd('0').trimEnd('.')
+                }
+                slips += "${lhs.replace("\\times", "×").replace("\\cdot", "·").trim()} = $rhsStr (expected $fmtExpected)"
+            }
+        }
+        return slips
+    }
+
+    private fun evalSimpleArithmetic(expr: String): Double? {
+        val tokens = OP_TOKEN_REGEX.findAll(expr).map { it.value }.toList()
+        if (tokens.size < 3 || tokens.size % 2 == 0) return null
+        val values = mutableListOf<Double>()
+        val ops = mutableListOf<Char>()
+        for (i in tokens.indices) {
+            if (i % 2 == 0) {
+                values += tokens[i].toDoubleOrNull() ?: return null
+            } else {
+                val op = when (tokens[i]) {
+                    "+" -> '+'
+                    "-", "−" -> '-'
+                    "*", "×", "\\times", "\\cdot" -> '*'
+                    "/" -> '/'
+                    else -> return null
+                }
+                ops += op
+            }
+        }
+        // Pass 1: * and /
+        var idx = 0
+        while (idx < ops.size) {
+            val op = ops[idx]
+            if (op == '*' || op == '/') {
+                val a = values[idx]
+                val b = values[idx + 1]
+                if (op == '/' && abs(b) < 1e-12) return null
+                values[idx] = if (op == '*') a * b else a / b
+                values.removeAt(idx + 1)
+                ops.removeAt(idx)
+            } else {
+                idx++
+            }
+        }
+        // Pass 2: + and -
+        var acc = values.firstOrNull() ?: return null
+        for (j in ops.indices) {
+            acc = if (ops[j] == '+') acc + values[j + 1] else acc - values[j + 1]
+        }
+        return acc
+    }
+}
+
 object FollowUpChipSuggester {
     fun suggest(
         lastMode: EffectiveTurnMode,
@@ -482,7 +693,8 @@ object FollowUpChipSuggester {
         val hasTable = evidenceText.contains("| ") || evidenceText.contains("<table", ignoreCase = true)
 
         return when (lastMode) {
-            EffectiveTurnMode.WORKED_EXAMPLE -> buildList {
+            EffectiveTurnMode.WORKED_EXAMPLE,
+            EffectiveTurnMode.EQUATION_EXPLAIN -> buildList {
                 add(FollowUpChip("Intuitive analogy", "Give me an intuitive everyday analogy for that."))
                 add(FollowUpChip("Define symbols", "Define every mathematical symbol or term used above from the paper."))
                 if (hasTable) {
@@ -494,9 +706,9 @@ object FollowUpChipSuggester {
             EffectiveTurnMode.INTUITION_ANALOGY -> buildList {
                 add(
                     FollowUpChip(
-                        if (hasMath) "Toy math example" else "Concrete example",
-                        if (hasMath) "Walk through that formula step by step with tiny toy numbers."
-                        else "Explain that step by step with a concrete simpler example.",
+                        if (hasMath) "Explain equation" else "Concrete example",
+                        if (hasMath) "Break down the equation in this section piece by piece with basic intuition."
+                        else "Give me a concrete scenario example of how that works.",
                     )
                 )
                 add(FollowUpChip("Define terms", "Define the technical terms in this section from the paper."))
@@ -505,15 +717,15 @@ object FollowUpChipSuggester {
             else -> buildList {
                 add(
                     FollowUpChip(
-                        "Simpler example",
-                        "Explain that with a simpler worked example.",
+                        "Give an example",
+                        "Can you provide a simple, concrete example of that?",
                     )
                 )
                 if (hasMath) {
                     add(
                         FollowUpChip(
-                            "Toy math walkthrough",
-                            "Walk through the equation above step by step using tiny toy numbers.",
+                            "Break down equation",
+                            "Explain the mathematical equation in this section piece by piece in simple terms.",
                         )
                     )
                 } else if (hasTable) {
