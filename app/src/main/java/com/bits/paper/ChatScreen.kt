@@ -63,6 +63,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bits.paper.rag.ChatModePreference
 import com.bits.paper.rag.SavedPaperMeta
+import com.bits.paper.rag.ScientificMathParser
 import com.bits.paper.rag.SectionNote
 import com.bits.paper.rag.TutorResponseParser
 import java.io.File
@@ -207,7 +208,13 @@ fun ChatScreen(viewModel: ChatViewModel = viewModel()) {
                         state = state,
                         onQuickSummarize = viewModel::summarizeQuick,
                         onGenerateSectionNotes = viewModel::generateSectionNotes,
-                        onCopy = { copyToClipboard(context, "Paper Summary", state.summaryText) },
+                        onCopy = {
+                            copyToClipboard(
+                                context,
+                                "Paper Summary",
+                                ScientificMathParser.toPlainReadableText(state.summaryText),
+                            )
+                        },
                     )
 
                     AppTab.DOCUMENT -> DocumentTab(
@@ -417,7 +424,10 @@ private fun ChatTab(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(state.messages, key = { it.id }) { msg ->
-                        ChatBubble(msg = msg, onCopy = { onCopy(msg.text) })
+                        ChatBubble(
+                            msg = msg,
+                            onCopy = { onCopy(ScientificMathParser.toPlainReadableText(msg.text)) },
+                        )
                     }
                 }
             }
@@ -548,8 +558,8 @@ private fun ChatBubble(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
                         )
-                        Text(
-                            text = parsed.paperZone.replace("**", ""),
+                        ScientificRichText(
+                            text = parsed.paperZone,
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
@@ -570,16 +580,16 @@ private fun ChatBubble(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                             )
-                            Text(
-                                text = parsed.illustrativeZone.orEmpty().replace("**", ""),
+                            ScientificRichText(
+                                text = parsed.illustrativeZone.orEmpty(),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                             )
                         }
                     }
                 } else {
-                    Text(
-                        text = msg.text.replace("**", ""),
+                    ScientificRichText(
+                        text = msg.text,
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -743,6 +753,32 @@ private fun SummaryTab(
 @Composable
 private fun ExecutiveSummaryCard(text: String) {
     val headingNames = setOf("tl;dr", "tldr", "key contributions", "main results", "limitations")
+    val parts = androidx.compose.runtime.remember(text) {
+        val list = mutableListOf<Pair<Boolean, String>>()
+        val bodyBuf = StringBuilder()
+        fun flushBody() {
+            val chunk = bodyBuf.toString().trim()
+            bodyBuf.setLength(0)
+            if (chunk.isNotEmpty()) list += (false to chunk)
+        }
+        for (rawLine in text.lines()) {
+            val trimmed = rawLine.trim()
+            val cleanHeading = trimmed
+                .removePrefix("###").removePrefix("##").removePrefix("#")
+                .replace("**", "")
+                .trimEnd(':')
+                .trim()
+            if (trimmed.isNotEmpty() && cleanHeading.lowercase() in headingNames) {
+                flushBody()
+                val title = if (cleanHeading.equals("tldr", ignoreCase = true)) "TL;DR" else cleanHeading
+                list += (true to title)
+            } else {
+                bodyBuf.appendLine(rawLine)
+            }
+        }
+        flushBody()
+        list.toList()
+    }
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -753,31 +789,20 @@ private fun ExecutiveSummaryCard(text: String) {
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            text.lines().forEach { rawLine ->
-                val trimmed = rawLine.trim()
-                if (trimmed.isEmpty()) {
-                    Spacer(modifier = Modifier.height(2.dp))
+            for ((isHeading, content) in parts) {
+                if (isHeading) {
+                    Text(
+                        text = content,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
                 } else {
-                    val cleanHeading = trimmed
-                        .removePrefix("###").removePrefix("##").removePrefix("#")
-                        .replace("**", "")
-                        .trimEnd(':')
-                        .trim()
-                    if (cleanHeading.lowercase() in headingNames) {
-                        Text(
-                            text = if (cleanHeading.equals("tldr", ignoreCase = true)) "TL;DR" else cleanHeading,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 2.dp),
-                        )
-                    } else {
-                        val cleanBody = trimmed.replace("**", "")
-                        Text(
-                            text = cleanBody,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
+                    ScientificRichText(
+                        text = content,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
             }
         }
@@ -835,10 +860,17 @@ private fun SectionNoteCard(
             }
             if (expanded) {
                 HorizontalDivider()
-                Text(
-                    text = note.bullets.replace("**", "").ifBlank { "Summarizing..." },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                if (note.bullets.isBlank()) {
+                    Text(
+                        text = "Summarizing...",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else {
+                    ScientificRichText(
+                        text = note.bullets,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
         }
     }
