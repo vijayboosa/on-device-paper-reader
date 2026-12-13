@@ -128,7 +128,7 @@ class PdfToMarkdownConverter(
                 kept += ch
                 continue
             }
-            val tol = max(2.0f, 0.45f * max(ch.fontSize, 4f))
+            val yTol = max(1.5f, 0.25f * max(ch.fontSize, 4f))
             val bx = (ch.rect.x0 / cell).toInt()
             val by = (ch.rect.y0 / cell).toInt()
             var duplicate = false
@@ -136,12 +136,16 @@ class PdfToMarkdownConverter(
                 for (dy in -1..1) {
                     val list = grid[bucketKey(bx + dx, by + dy)] ?: continue
                     for (prev in list) {
-                        if (prev.text == ch.text &&
-                            abs(prev.rect.x0 - ch.rect.x0) <= tol &&
-                            abs(prev.rect.y0 - ch.rect.y0) <= tol
-                        ) {
-                            duplicate = true
-                            break@outer
+                        if (prev.text == ch.text && abs(prev.rect.y0 - ch.rect.y0) <= yTol) {
+                            // True fake-bold/shadow overlays sit at nearly the exact same x0
+                            // (<35% of narrow glyph width), whereas consecutive double letters
+                            // ("tt", "rr", "ss", "ll", "ff") advance by ~1.0x glyph width.
+                            val minW = max(1.2f, min(prev.rect.width, ch.rect.width))
+                            val xTol = min(1.5f, 0.35f * minW)
+                            if (abs(prev.rect.x0 - ch.rect.x0) <= xTol) {
+                                duplicate = true
+                                break@outer
+                            }
                         }
                     }
                 }

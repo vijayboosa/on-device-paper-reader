@@ -30,11 +30,12 @@ Build and empirically evaluate an **offline-first, on-device Scientific Paper Re
   - Table structure ablation (10 LaTeX truth tables): `TATR INT8 + PDF snap` achieves `0.991` number recall, `0` invented digits, `0.300` vs `0.177` mean cell accuracy (`0.929` vs `0.018` on BERT Table 6).
   - 7-arm retrieval ablation (30 queries): `ast_bm25` leads Top-1/MRR (`0.767` / `0.844`), `ast_hybrid_256` delivers `0.767` recall (`0.929` prose, `0.792` MRR, vs `0.500` legacy flat sections) with zero-loss Matryoshka 768d→256d compression (`64 KB` vs `192 KB`).
   - End-to-end Gemma 4 E2B (`GPU`): `13/15` (`86.7%`) answer accuracy when context retrieved, **`3/3` (`100%`)** unanswerable refusal accuracy, `6.33 s` mean QA time, and `33.2 s` mean Quick Summary across all 6 papers (`0` `"Not stated."` lines).
-- [ ] **Step 5 — Targeted Edge-Case Hardening (Informed Directly by Step 4 Error Analysis):**
-  - Reserve secondary-hit budget in `HybridRetriever.retrieve()` so long primary sections do not truncate `topHits[1..3]`.
-  - Resume AST chunking when non-reference appendices/figures/tables follow `## References` (`1810.04805` p. 13, `1512.03385` pp. 10–12).
-  - Tighten `deduplicateOverlappingChars` x-origin tolerance so tight-kerning double letters (`rr`, `ss`, `ff`, `ll`) are never merged.
-  - Scanned-PDF ML Kit OCR fallback (`<200 chars/page`) + optional `PP-DocLayout-S` (`4.8 MB` ONNX) for borderless shaded tables (`2305.09617`) and side-by-side two-column tables (`1512.03385`).
+- [x] **Step 5 — Conversational Scientific Tutor, Warm KV-Cache & Retrieval/Glyph Hardening (Build 05 — Verified on Pixel 10):**
+  - [x] **Hit-Centered Evidence Pack + Cross-Reference Pinning + Symbol Glossary (`PaperKnowledgeIndex`, `HybridRetriever`):** Lifted 6-paper 30-query recall from **`0.767` (`23/30`) → `0.967` (`29/30`)** (`table: 0.500 → 1.000`, `figure: 0.833 → 1.000`) while cutting mean prompt length by `29%` (`4,616` chars).
+  - [x] **Post-References Appendix Recovery (`MarkdownDocumentChunker`):** Preserves post-`References` appendix sections and atomic `Table`/`Figure` blocks (`1810.04805` p. 13 Fig. 3) while dropping `[1]` bibliography citations.
+  - [x] **Tight-Kerning Double-Letter Preservation (`PdfToMarkdownConverter`):** Constrains `deduplicateOverlappingChars` horizontal tolerance to `min(1.5f, 0.35f * minGlyphWidth)` so narrow repeated letters (`tt`, `rr`, `ss`, `ff`, `ll`) are preserved while fake-bold publisher overlays are deduplicated.
+  - [x] **Two-Zone Scientific Conversational Tutor & Section-Pinned GPU KV-Cache Reuse (`ScientificTutorEngine`, `ChatViewModel`, `ChatScreen`):** `6/6` (`100%`) two-turn tutor dialogues passed on Pixel 10 GPU (`0%` false refusal rate, `0` ungrounded paper numbers), `3/3` (`100%`) off-paper guardrail abstentions (`ConceptExistenceGate`), and **`2,055 ms → 632 ms` (`3.25×`, up to `6.82×`)** warm KV-cache TTFT speedup.
+  - [ ] *(Optional future PDF layout extensions)* Scanned-PDF ML Kit OCR fallback (`<200 chars/page`) + optional `PP-DocLayout-S` (`4.8 MB` ONNX) for borderless shaded tables (`2305.09617`) and side-by-side two-column tables (`1512.03385`).
 - [ ] **Step 6 — Optional Fine-Tuning Extension & Final Submission:**
   - LoRA fine-tuning on Gemma 4 E2B (`train/lora_e2b.py`, CUDA machine) + Base E2B vs. LoRA E2B (and E2B vs. E4B) comparison.
   - Export final `docs/BENCHMARKS.md` tables and demo visuals for the BITS Pilani report & viva.

@@ -10,12 +10,20 @@ All build screenshots are stored under `screenshots/<build-id>/` next to this do
 
 ```text
 screenshots/
-└── build-03-unified-reader/
-    ├── 01-library.png              # Persistent SQLite v2 offline paper library
-    ├── 02-document-figures.png     # Extracted figure carousel + verbatim Markdown + page markers
-    ├── 03-chat-cited-qa.png        # Hybrid RAG Q&A with [Section · Page] badge & Gemma 4 E2B answer
-    ├── 04-chat-figure-explain.png  # Multimodal Vision ("Explain with Gemma") on cropped Figure 1
-    └── 05-summary.png              # Structured whole-paper synthesis from clean Markdown AST
+├── build-03-unified-reader/
+│   ├── 01-library.png                          # Persistent SQLite v2 offline paper library
+│   ├── 02-document-figures.png                 # Extracted figure carousel + verbatim Markdown + page markers
+│   ├── 03-chat-cited-qa.png                    # Hybrid RAG Q&A with [Section · Page] badge & Gemma 4 E2B answer
+│   ├── 04-chat-figure-explain.png              # Multimodal Vision ("Explain with Gemma") on cropped Figure 1
+│   └── 05-summary.png                          # Structured whole-paper synthesis from clean Markdown AST
+├── build-04-smart-summary/
+│   ├── 01-quick-summary.png                    # Single-pass 21.8s Executive Quick Summary (TL;DR / Results)
+│   ├── 02-section-notes-expanded.png           # Collapsible per-section bullet notes with page ranges
+│   └── 03-library-summarized.png               # Persistent SQLite v2 Summarized badge
+└── build-05-scientific-tutor/
+    ├── 01-turn1-grounded-followup-chips.png    # Mode FilterChips + Turn 1 answer + 1-tap follow-up chips
+    ├── 02-two-zone-worked-example-warm-kv.png  # Two-Zone From the Paper + tinted Illustrative Example + Warm KV
+    └── 03-off-paper-guardrail-abstention.png   # ConceptExistenceGate Off-Paper Check abstention
 ```
 
 ### Capturing a New Build State
@@ -126,7 +134,7 @@ The script automatically detects `adb`, writes a lossless PNG via `adb exec-out 
 
 ---
 
-### Build 04 — Two-Tier Smart Summary: Quick Summary & Collapsible Section Notes (Current)
+### Build 04 — Two-Tier Smart Summary: Quick Summary & Collapsible Section Notes
 
 - **Date:** `2026-12-09`
 - **Device & Build:** Google Pixel 10 (`frankel`, Tensor G5, `1080×2424`, Android 17 / API 37), Debug APK (`./gradlew assembleDebug`)
@@ -160,6 +168,45 @@ The script automatically detects `adb`, writes a lossless PNG via `adb exec-out 
       <img src="screenshots/build-04-smart-summary/03-library-summarized.png" width="220" alt="Build 04 Library Summarized Badge" /><br />
       <b>3. Persistent Library Status</b><br />
       <sub>SQLite v2 paper card automatically updates with both <code>Hybrid BM25+256d</code> and <code>Summarized</code> badges for instant offline reopening.</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+### Build 05 — Scientific Paper Conversational Tutor, Warm GPU KV-Cache & Evidence-Pack Engine (Current)
+
+- **Date:** `2026-12-13`
+- **Device & Build:** Google Pixel 10 (`frankel`, Tensor G5, `1080×2424`, Android 17 / API 37), Debug APK (`./gradlew assembleDebug`)
+- **Verification:**
+  - `./gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest` — **PASS** (`0` warnings; includes 6 new unit + real 6-paper corpus tests in `ScientificTutorAndEvidenceTest`)
+  - **6-Paper 30-Query Evidence-Pack Recall (`EmbeddingGemma 2` 256d + BM25 on Pixel 10 GPU):** Jumped from **`23 / 30` (`0.767`) → `29 / 30` (`0.967`)** (`table: 0.500 → 1.000`, `figure: 0.833 → 1.000`, `prose: 0.929`) while shrinking mean prompt size by `29%` (`4,616` chars).
+  - **Connected Pixel 10 GPU Benchmark (`Pixel10TutorAndKvCacheEvalTest`):** **`OK (1 test)`** — **`6 / 6` (`100%`)** two-turn pedagogical dialogues passed (`0%` false refusals, `0` ungrounded paper numbers), **`3 / 3` (`100%`)** off-paper traps abstained cleanly, and **Warm GPU KV-Cache reuse cut Time-to-First-Token from `2,055 ms → 632 ms` (`3.25×` mean speedup; up to `6.82×` / `375 ms` on longer histories)**.
+
+#### What Changed in This Build
+- **Compile-Once `PaperKnowledgeIndex` (`com.bits.paper.rag`):** Harvests paper-wide acronym definitions, symbol/hyperparameter bindings (`dmodel = 512`, `β2 = 0.999`), and `where`-clauses (`<10 ms`, `0` LLM calls), builds an O(1) `Table N` / `Figure M` / `Section X.Y` cross-reference map, and compacts verbose HTML `<table>` markup into pipe rows.
+- **Hit-Centered Evidence Pack & Step 5 Hardening (`HybridRetriever`, `MarkdownDocumentChunker`, `PdfToMarkdownConverter`):** Strips pedagogical meta-words before search, boosts cross-referenced tables/figures (`+0.025f` RRF), splits the `5,200`-char context budget into a `58%` hit-centered primary window + `36%+` reserved secondary/table budget, recovers post-`References` appendix figures/tables, and preserves tight-kerning double letters (`attention`, `better`, `error`).
+- **Two-Zone Scientific Tutor & Epistemic Guardrails (`ScientificTutorEngine`, `ChatScreen`):** Routes turns across `STRICT_FACT`, `WORKED_EXAMPLE`, `INTUITION_ANALOGY`, `COMPARE`, and `OFF_PAPER_ABSTAIN` (`ConceptExistenceGate`), rendering grounded claims under **`From the Paper`** and pedagogical toy examples inside a visually distinct tinted **`Illustrative Example · Not from Paper`** card verified by `<1 ms` `NumericGroundingVerifier`.
+- **Section-Pinned Stateful `Conversation` KV-Cache Reuse & UX Controls (`ChatViewModel`, `ChatScreen`):** Reuses the live `LiteRT-LM` GPU `Conversation` across same-section follow-ups (`Warm KV` badge + live TTFT indicator), adds **`Auto` / `Strict Facts` / `Explain + Example`** mode `FilterChip`s, a `Clear` button, and context-aware 1-tap `SuggestionChip` follow-ups (`Simpler example`, `Toy math walkthrough`, `Intuitive analogy`, `Define symbols`, `Compare rows`).
+
+#### Build 05 Visual Walkthrough (Live Pixel 10 Captures)
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="screenshots/build-05-scientific-tutor/01-turn1-grounded-followup-chips.png" width="220" alt="Build 05 Turn 1 & Follow-up Chips" /><br />
+      <b>1. Mode Chips &amp; 1-Tap Scientific Follow-Ups</b><br />
+      <sub>Chat tab showing <code>Auto / Strict Facts / Explain + Example</code> selector chips, crisp Turn 1 formula extraction from §3.2, and context-aware <code>Simpler example</code> / <code>Toy math walkthrough</code> / <code>Define terms</code> chips.</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="screenshots/build-05-scientific-tutor/02-two-zone-worked-example-warm-kv.png" width="220" alt="Build 05 Two-Zone Worked Example on Warm KV" /><br />
+      <b>2. Two-Zone Worked Example &amp; Warm GPU KV-Cache</b><br />
+      <sub>Tapping <i>Simpler example</i> hits the warm GPU KV-cache (<code>Worked Example</code> · <code>Warm KV · 0.9s</code> TTFT), separating verbatim equation facts (<i>From the Paper</i>) from the tinted <i>Illustrative Example · Not from Paper</i> toy vector trace.</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="screenshots/build-05-scientific-tutor/03-off-paper-guardrail-abstention.png" width="220" alt="Build 05 Off-Paper Guardrail Abstention" /><br />
+      <b>3. Concept-Existence Off-Paper Guardrail</b><br />
+      <sub>Asking for a simpler example of <i>quantum teleportation</i> triggers <code>ConceptExistenceGate</code> (<code>Off-Paper Check</code> · <code>Not in Attention Is All You Need</code>), cleanly refusing instead of hallucinating.</sub>
     </td>
   </tr>
 </table>

@@ -148,20 +148,23 @@ data class RetrievedContext(
     val expandedContextText: String,
     val citationLabel: String,
     val figureAssetPath: String? = null,
+    val matchedDefinitions: List<SymbolDefinition> = emptyList(),
+    val contextKey: String = primarySection.id,
 )
 
 /**
  * Structure-Aware Hybrid Retriever combining:
- *  1. Okapi BM25 lexical search (exact scientific numbers, identifiers, table/figure labels)
+ *  1. Okapi BM25 lexical search (with pedagogical meta-word stripping)
  *  2. Dense Cosine similarity over Matryoshka 256-dim EmbeddingGemma 2 vectors
- *  3. Reciprocal Rank Fusion (RRF, k = 60)
- *  4. O(1) Parent-Child structural expansion (child hit -> full parent section + referenced tables/figures)
+ *  3. O(1) Cross-Reference Pinning (`Table N`, `Figure M`, `Section X.Y`) + Reciprocal Rank Fusion
+ *  4. Hit-Centered Evidence Pack assembly (Notation Glossary + Hit Window + Reserved Secondary/Table Budget)
  */
 class HybridDocumentIndex(
     val tree: DocumentTree,
     val embeddings: List<FloatArray>? = null,
 ) {
     private val bm25 = Bm25Index(tree.chunks.map { it.contextualText })
+    val knowledgeIndex: PaperKnowledgeIndex by lazy { PaperKnowledgeIndex.build(tree) }
 
     val hasDenseEmbeddings: Boolean
         get() = embeddings != null && embeddings.size == tree.chunks.size && tree.chunks.isNotEmpty()
@@ -171,12 +174,13 @@ class HybridDocumentIndex(
         queryEmbedding: FloatArray? = null,
         topK: Int = 4,
         rrfK: Int = 60,
-        maxContextChars: Int = 6500,
+        maxContextChars: Int = 5200,
     ): RetrievedContext {
         require(tree.chunks.isNotEmpty()) { "Document index has no chunks" }
 
-        // 1. Lexical BM25 ranking
-        val bm25Ranked = bm25.scoreAll(query)
+        // 1. De-noise pedagogical wrappers ("with a simpler example") before lexical BM25
+        val cleanedQuery = ScientificQueryAnalyzer.cleanQueryForRetrieval(query)
+        val bm25Ranked = bm25.scoreAll(cleanedQuery).ifEmpty { bm25.scoreAll(query) }
         val bm25RankByIdx = HashMap<Int, Int>(bm25Ranked.size)
         bm25Ranked.forEachIndexed { rank, (docIdx, _) -> bm25RankByIdx[docIdx] = rank + 1 }
 
@@ -195,15 +199,25 @@ class HybridDocumentIndex(
             }
         }
 
-        // 3. Reciprocal Rank Fusion (RRF)
+        // 3. Explicit cross-reference boost (`Table N`, `Figure M`, `Section X.Y` in user query)
+        val explicitTargetIds = knowledgeIndex.resolveCrossReferences(query, maxTargets = 3)
+            .map { it.id }
+            .toHashSet()
+
+        // 4. Reciprocal Rank Fusion (RRF) + Cross-Reference Pinning
         val fused = tree.chunks.indices.map { idx ->
+            val ch = tree.chunks[idx]
             val rB = bm25RankByIdx[idx]
             val rD = denseRankByIdx[idx]
             var score = 0f
             if (rB != null) score += 1f / (rrfK + rB)
             if (rD != null) score += 1f / (rrfK + rD)
+            if (ch.id in explicitTargetIds) {
+                // Guarantee explicitly requested Table/Figure/Section lands in top-K
+                score += 0.025f
+            }
             ScoredChunkHit(
-                chunk = tree.chunks[idx],
+                chunk = ch,
                 rrfScore = score,
                 bm25Rank = rB,
                 denseRank = rD,
@@ -218,14 +232,6 @@ class HybridDocumentIndex(
         val bestChunk = topHits.first().chunk
         val primarySection = tree.sectionById[bestChunk.parentSectionId] ?: tree.sections.first()
 
-        // 4. O(1) Parent-Child structural expansion:
-        //    Start with the primary parent section, then append any high-ranking table/sibling
-        //    from another section (e.g. Table 2 sits on page 8 while prose is in Section 6.1)
-        //    without duplicating content.
-        val includedSections = linkedSetOf(primarySection.id)
-        val includedChunks = linkedSetOf<String>()
-        val contextBuilder = StringBuilder()
-
         val pageLabel = if (primarySection.pageStart == primarySection.pageEnd) {
             "Page ${primarySection.pageStart}"
         } else {
@@ -233,28 +239,80 @@ class HybridDocumentIndex(
         }
         val citationLabel = "${primarySection.breadcrumb} ($pageLabel)"
 
-        contextBuilder.append(primarySection.breadcrumb)
-            .append(" (").append(pageLabel).append(")\n")
-            .append(primarySection.body)
+        // 5. Balanced Evidence Pack Assembly:
+        //    Reserve ~36% of maxContextChars for secondary hits & outgoing cross-referenced tables
+        //    so a long primary section never crowds out `topHits[1..3]` or referenced tables!
+        val outgoingTargets = knowledgeIndex.resolveCrossReferences(
+            query = query,
+            primaryHitText = bestChunk.rawText,
+            maxTargets = 3,
+        )
+        val secondaryCandidates = buildList {
+            outgoingTargets.forEach { add(it) }
+            topHits.drop(1).forEach { add(it.chunk) }
+        }.distinctBy { it.id }
 
-        // Attach any top-K hit from a different section (e.g., an atomic Table or secondary chunk)
-        for (hit in topHits.drop(1)) {
-            if (contextBuilder.length >= maxContextChars) break
-            val ch = hit.chunk
-            if (ch.parentSectionId in includedSections) continue
-            if (ch.id in includedChunks) continue
-            val remaining = maxContextChars - contextBuilder.length - 4
-            if (remaining < 200) break
-            contextBuilder.append("\n\n---\n").append(ch.contextualText.take(remaining))
-            includedChunks += ch.id
+        val hasSecondaryOutsidePrimary = secondaryCandidates.any { it.parentSectionId != primarySection.id }
+        val primaryBudget = if (hasSecondaryOutsidePrimary) {
+            (maxContextChars * 0.58f).toInt().coerceAtLeast(1600)
+        } else {
+            (maxContextChars * 0.88f).toInt()
         }
 
-        // Surface figure asset path if a figure chunk won or query explicitly asks about a figure
+        val primaryWindow = buildHitCenteredSectionWindow(
+            section = primarySection,
+            bestChunk = bestChunk,
+            maxChars = primaryBudget,
+        )
+
+        // Prepend matching paper-wide symbol/acronym definitions (`ScholarPhi` just-in-time glossary)
+        val matchedDefs = knowledgeIndex.lookupRelevantDefinitions(
+            query = query,
+            evidenceSnippet = primaryWindow,
+            maxItems = 5,
+        )
+        val defsBlock = knowledgeIndex.formatDefinitionsBlock(
+            defs = matchedDefs,
+            maxChars = min(360, maxContextChars / 10 + 140),
+        )
+
+        val contextBuilder = StringBuilder()
+        if (defsBlock.isNotBlank()) {
+            contextBuilder.append(defsBlock).append("\n\n")
+        }
+        contextBuilder.append(primarySection.breadcrumb)
+            .append(" (").append(pageLabel).append(")\n")
+            .append(primaryWindow)
+
+        val includedChunkIds = linkedSetOf(bestChunk.id)
+        if (primaryWindow.length >= PaperKnowledgeIndex.compactTableHtmlForLlm(primarySection.body).length) {
+            includedChunkIds.addAll(primarySection.childChunkIds)
+        }
+
+        val attachedKeyParts = mutableListOf(primarySection.id)
+        for (ch in secondaryCandidates) {
+            if (contextBuilder.length >= maxContextChars) break
+            if (ch.id in includedChunkIds) continue
+            val compactChunk = PaperKnowledgeIndex.compactTableHtmlForLlm(ch.contextualText)
+            if (ch.parentSectionId == primarySection.id && primaryWindow.contains(PaperKnowledgeIndex.compactTableHtmlForLlm(ch.rawText).take(120))) {
+                includedChunkIds += ch.id
+                continue
+            }
+            val remaining = maxContextChars - contextBuilder.length - 6
+            if (remaining < 160) break
+            contextBuilder.append("\n\n---\n").append(compactChunk.take(remaining))
+            includedChunkIds += ch.id
+            attachedKeyParts += ch.id
+        }
+
+        // Surface figure asset path if a figure chunk won, was cross-referenced, or query asks about a figure
         val wantsFigure = bestChunk.kind == ChunkKind.FIGURE ||
+            outgoingTargets.any { it.kind == ChunkKind.FIGURE } ||
             Regex("""\b(?:fig(?:ure)?|diagram|chart|plot|architecture|visual)\b""", RegexOption.IGNORE_CASE)
                 .containsMatchIn(query)
         val figureAsset = if (wantsFigure) {
-            topHits.firstNotNullOfOrNull { it.chunk.assetPath }
+            outgoingTargets.firstNotNullOfOrNull { it.assetPath }
+                ?: topHits.firstNotNullOfOrNull { it.chunk.assetPath }
                 ?: primarySection.figureChunkIds.firstNotNullOfOrNull { tree.chunkById[it]?.assetPath }
         } else {
             null
@@ -266,6 +324,62 @@ class HybridDocumentIndex(
             expandedContextText = contextBuilder.toString().take(maxContextChars),
             citationLabel = citationLabel,
             figureAssetPath = figureAsset,
+            matchedDefinitions = matchedDefs,
+            contextKey = attachedKeyParts.distinct().joinToString("+"),
         )
+    }
+
+    /**
+     * Compacts HTML tables to pipe rows and centers the window around [bestChunk] (+ neighbors)
+     * whenever [section]'s full body exceeds [maxChars], preventing tail truncation.
+     */
+    private fun buildHitCenteredSectionWindow(
+        section: DocumentSection,
+        bestChunk: DocumentChunk,
+        maxChars: Int,
+    ): String {
+        val compactFull = PaperKnowledgeIndex.compactTableHtmlForLlm(section.body)
+        if (compactFull.length <= maxChars) return compactFull
+
+        val chunkById = tree.chunkById
+        val orderedIds = section.childChunkIds
+        val hitPos = orderedIds.indexOf(bestChunk.id)
+        if (hitPos < 0) return compactFull.take(maxChars)
+
+        val selected = LinkedHashMap<Int, String>()
+        var used = 0
+
+        fun tryAdd(pos: Int): Boolean {
+            if (pos !in orderedIds.indices || pos in selected) return false
+            val ch = chunkById[orderedIds[pos]] ?: return false
+            val text = PaperKnowledgeIndex.compactTableHtmlForLlm(ch.rawText)
+            if (selected.isEmpty() && text.length > maxChars) {
+                selected[pos] = text.take(maxChars)
+                used = maxChars
+                return true
+            }
+            if (used + text.length + 2 > maxChars) return false
+            selected[pos] = text
+            used += text.length + 2
+            return true
+        }
+
+        // Always anchor on the winning chunk, then expand outward (`hit-1`, `hit+1`, section intro `0`)
+        tryAdd(hitPos)
+        tryAdd(hitPos - 1)
+        tryAdd(hitPos + 1)
+        tryAdd(0)
+        var radius = 2
+        while (used < maxChars - 220 && (hitPos - radius >= 0 || hitPos + radius < orderedIds.size)) {
+            val a = tryAdd(hitPos - radius)
+            val b = tryAdd(hitPos + radius)
+            if (!a && !b) break
+            radius++
+        }
+
+        return selected.entries
+            .sortedBy { it.key }
+            .joinToString("\n\n") { it.value }
+            .take(maxChars)
     }
 }

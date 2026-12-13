@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +37,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -59,8 +61,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.bits.paper.rag.ChatModePreference
 import com.bits.paper.rag.SavedPaperMeta
 import com.bits.paper.rag.SectionNote
+import com.bits.paper.rag.TutorResponseParser
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -194,6 +198,8 @@ fun ChatScreen(viewModel: ChatViewModel = viewModel()) {
                     AppTab.CHAT -> ChatTab(
                         state = state,
                         onSend = viewModel::send,
+                        onSetMode = viewModel::setChatMode,
+                        onClearChat = viewModel::clearChat,
                         onCopy = { text -> copyToClipboard(context, "Reply", text) },
                     )
 
@@ -330,6 +336,8 @@ private fun LibraryTab(
 private fun ChatTab(
     state: ChatUiState,
     onSend: (String) -> Unit,
+    onSetMode: (ChatModePreference) -> Unit,
+    onClearChat: () -> Unit,
     onCopy: (String) -> Unit,
 ) {
     var input by rememberSaveable { mutableStateOf("") }
@@ -344,9 +352,43 @@ private fun ChatTab(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if (state.activePaper != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LazyRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(ChatModePreference.entries, key = { it.name }) { mode ->
+                        FilterChip(
+                            selected = state.chatMode == mode,
+                            onClick = { onSetMode(mode) },
+                            label = {
+                                Text(
+                                    text = mode.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            },
+                        )
+                    }
+                }
+                if (state.messages.isNotEmpty()) {
+                    TextButton(
+                        onClick = onClearChat,
+                        enabled = !state.busy,
+                    ) {
+                        Text("Clear", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+
         SelectionContainer(
             modifier = Modifier
                 .weight(1f)
@@ -359,7 +401,7 @@ private fun ChatTab(
                 ) {
                     Text(
                         text = if (state.activePaper != null) {
-                            "Ask any question about \"${state.activePaper.title}\" — answers cite exact sections, pages, tables, and figures."
+                            "Ask exact questions about \"${state.activePaper.title}\", or ask to explain any equation, figure, or section with a simpler example."
                         } else {
                             "Import or open a paper from Library, or paste a scientific abstract below."
                         },
@@ -377,6 +419,25 @@ private fun ChatTab(
                     items(state.messages, key = { it.id }) { msg ->
                         ChatBubble(msg = msg, onCopy = { onCopy(msg.text) })
                     }
+                }
+            }
+        }
+
+        if (state.followUpChips.isNotEmpty() && !state.busy && state.phase == ModelPhase.READY) {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(state.followUpChips, key = { it.label }) { chip ->
+                    SuggestionChip(
+                        onClick = { onSend(chip.prompt) },
+                        label = {
+                            Text(
+                                text = chip.label,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        },
+                    )
                 }
             }
         }
@@ -430,11 +491,25 @@ private fun ChatBubble(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = if (msg.isUser) "You" else "Gemma 4 E2B",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (msg.isUser) "You" else "Gemma 4 E2B",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    msg.modeLabel?.let { mode ->
+                        BadgeChip(mode)
+                    }
+                    if (!msg.isUser && msg.warmKvCacheHit) {
+                        val speedSuffix = msg.ttftMs?.let {
+                            String.format(Locale.US, " · %.1fs", it / 1000.0)
+                        }.orEmpty()
+                        BadgeChip("Warm KV$speedSuffix")
+                    }
+                }
                 if (!msg.isUser && msg.text.isNotBlank()) {
                     Text(
                         text = "Copy",
@@ -458,10 +533,65 @@ private fun ChatBubble(
                 )
             }
 
-            Text(
-                text = msg.text.ifBlank { if (msg.isUser) "" else "Thinking..." },
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            if (msg.isUser || msg.text.isBlank()) {
+                Text(
+                    text = msg.text.ifBlank { if (msg.isUser) "" else "Thinking..." },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            } else {
+                val parsed = TutorResponseParser.parse(msg.text)
+                if (parsed.hasTwoZones) {
+                    if (parsed.paperZone.isNotBlank()) {
+                        Text(
+                            text = "From the Paper",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = parsed.paperZone.replace("**", ""),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "Illustrative Example · Not from Paper",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            )
+                            Text(
+                                text = parsed.illustrativeZone.orEmpty().replace("**", ""),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = msg.text.replace("**", ""),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+
+            if (!msg.isUser && msg.ungroundedNumbers.isNotEmpty()) {
+                Text(
+                    text = "Verify number(s) against cited section: ${msg.ungroundedNumbers.joinToString(", ")}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

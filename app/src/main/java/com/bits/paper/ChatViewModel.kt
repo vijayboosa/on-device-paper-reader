@@ -8,17 +8,26 @@ import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.bits.paper.pdf2md.PdfMarkdownPipeline
+import com.bits.paper.rag.ChatModePreference
 import com.bits.paper.rag.ChunkKind
+import com.bits.paper.rag.ConceptExistenceGate
+import com.bits.paper.rag.EffectiveTurnMode
+import com.bits.paper.rag.FollowUpChip
+import com.bits.paper.rag.FollowUpChipSuggester
 import com.bits.paper.rag.HybridDocumentIndex
 import com.bits.paper.rag.MarkdownDocumentChunker
 import com.bits.paper.rag.Matryoshka
+import com.bits.paper.rag.NumericGroundingVerifier
 import com.bits.paper.rag.PaperSummaryBuilder
 import com.bits.paper.rag.PaperSummaryCodec
 import com.bits.paper.rag.RetrievedContext
 import com.bits.paper.rag.SavedPaperMeta
+import com.bits.paper.rag.ScientificPromptBuilder
+import com.bits.paper.rag.ScientificQueryAnalyzer
 import com.bits.paper.rag.SectionNote
 import com.bits.paper.rag.SqliteHybridStore
 import com.bits.paper.rag.StructuredPaperSummary
+import com.bits.paper.rag.TutorResponseParser
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
@@ -30,6 +39,7 @@ import com.google.ai.edge.litertlm.EmbeddingOptions
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.InputData
+import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
 import java.io.File
 import java.io.IOException
@@ -79,10 +89,14 @@ data class ChatMessage(
     val text: String,
     val citation: String? = null,
     val figureFilePath: String? = null,
+    val modeLabel: String? = null,
+    val warmKvCacheHit: Boolean = false,
+    val ttftMs: Long? = null,
+    val ungroundedNumbers: List<String> = emptyList(),
 )
 
 private const val DEFAULT_INPUT_HINT = "Paste an abstract to summarize"
-private const val PAPER_INPUT_HINT = "Ask a question about this paper"
+private const val PAPER_INPUT_HINT = "Ask facts or \"explain with a simpler example\""
 
 data class ChatUiState(
     val phase: ModelPhase = ModelPhase.MISSING,
@@ -95,6 +109,8 @@ data class ChatUiState(
     val inputHint: String = DEFAULT_INPUT_HINT,
     val error: String? = null,
     val activeTab: AppTab = AppTab.LIBRARY,
+    val chatMode: ChatModePreference = ChatModePreference.AUTO,
+    val followUpChips: List<FollowUpChip> = emptyList(),
     val papers: List<SavedPaperMeta> = emptyList(),
     val activePaper: SavedPaperMeta? = null,
     val activeMarkdown: String = "",
@@ -151,6 +167,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private var engine: Engine? = null
     private var conversation: Conversation? = null
+    private var activeConversationKey: String? = null
+    private var activeConversationTurns: Int = 0
+    private var activeConversationChars: Int = 0
+    private var lastRetrievedContext: RetrievedContext? = null
     private var embeddingEngine: EmbeddingEngine? = null
     private var indexedSections: List<IndexedSection> = emptyList()
     private var hybridIndex: HybridDocumentIndex? = null
@@ -315,6 +335,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 hybridIndex = builtIndex
                 hybridOutputDir = converted.outputDir
                 indexedSections = emptyList()
+                activeConversationKey = null
+                lastRetrievedContext = null
 
                 val modeLabel = if (vectors != null) "BM25 + 256d EmbeddingGemma 2" else "BM25 lexical"
                 val secStr = String.format(Locale.US, "%.2f s", converted.elapsedMs / 1000.0)
@@ -332,6 +354,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         activeSummarySectionIdx = null,
                         summaryText = "",
                         messages = emptyList(),
+                        followUpChips = emptyList(),
                         inputHint = PAPER_INPUT_HINT,
                         activeTab = AppTab.CHAT,
                         status = readyMsg,
@@ -380,6 +403,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 hybridIndex = index
                 hybridOutputDir = outDir
                 indexedSections = emptyList()
+                activeConversationKey = null
+                lastRetrievedContext = null
 
                 _state.update {
                     it.copy(
@@ -390,6 +415,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         activeSummarySectionIdx = null,
                         summaryText = decodedSummary.toPlainText(),
                         messages = emptyList(),
+                        followUpChips = emptyList(),
                         inputHint = PAPER_INPUT_HINT,
                         activeTab = AppTab.CHAT,
                         status = "Loaded \"${meta.title}\" (${meta.pageCount} pages · ${meta.chunkCount} chunks)",
@@ -420,6 +446,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             if (wasActive) {
                 hybridIndex = null
                 hybridOutputDir = null
+                activeConversationKey = null
+                lastRetrievedContext = null
             }
             _state.update { st ->
                 st.copy(
@@ -431,8 +459,31 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     activeSummarySectionIdx = if (wasActive) null else st.activeSummarySectionIdx,
                     summaryText = if (wasActive) "" else st.summaryText,
                     messages = if (wasActive) emptyList() else st.messages,
+                    followUpChips = if (wasActive) emptyList() else st.followUpChips,
                     inputHint = if (wasActive) DEFAULT_INPUT_HINT else st.inputHint,
                 )
+            }
+        }
+    }
+
+    fun setChatMode(mode: ChatModePreference) {
+        _state.update { it.copy(chatMode = mode) }
+    }
+
+    fun clearChat() {
+        engineScope.launch {
+            mutex.withLock {
+                if (_state.value.busy) return@withLock
+                activeConversationKey = null
+                lastRetrievedContext = null
+                _state.update {
+                    it.copy(
+                        messages = emptyList(),
+                        followUpChips = emptyList(),
+                        reply = "",
+                        error = null,
+                    )
+                }
             }
         }
     }
@@ -457,6 +508,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         reply = "",
                         status = null,
                         error = null,
+                        followUpChips = emptyList(),
                         messages = it.messages + userMsg + ChatMessage(id = assistantId, isUser = false, text = ""),
                     )
                 }
@@ -464,28 +516,151 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 try {
                     val activeHybrid = hybridIndex
                     if (activeHybrid != null) {
-                        val retrieved = retrieveHybrid(activeHybrid, question)
-                        val figFile = retrieved.figureAssetPath?.let { rel ->
-                            hybridOutputDir?.let { dir -> File(dir, rel) }
-                        }?.takeIf { it.isFile }
-
-                        updateAssistantMessage(assistantId) {
-                            it.copy(
-                                citation = retrieved.citationLabel,
-                                figureFilePath = figFile?.absolutePath,
+                        val priorCtx = lastRetrievedContext
+                        val analysis = ScientificQueryAnalyzer.analyze(
+                            rawQuestion = question,
+                            hasPriorTurn = priorCtx != null,
+                        )
+                        val retrieved = if (analysis.isReferentialFollowUp && priorCtx != null) {
+                            priorCtx
+                        } else {
+                            retrieveHybrid(
+                                index = activeHybrid,
+                                rawQuestion = question,
+                                cleanedSearchQuery = analysis.cleanedRetrievalQuery,
                             )
                         }
 
-                        newConversation(SECTION_ANSWER_INSTRUCTION)
-                        val prompt = retrieved.expandedContextText + "\n\nQuestion: " + question
-                        if (figFile != null) {
-                            val contents = Contents.of(
-                                Content.ImageBytes(figFile.readBytes()),
-                                Content.Text(prompt),
-                            )
-                            streamReplyToMessage(checkNotNull(conversation), contents, assistantId)
+                        val conceptGrounded = ConceptExistenceGate.isConceptGroundedInPaper(
+                            analysis = analysis,
+                            retrieved = retrieved,
+                            tree = activeHybrid.tree,
+                        )
+                        val hasMath = ScientificPromptBuilder.hasMathOrEquations(retrieved.expandedContextText)
+                        val effectiveMode = ScientificQueryAnalyzer.resolveEffectiveMode(
+                            analysis = analysis,
+                            preference = current.chatMode,
+                            conceptGrounded = conceptGrounded,
+                            contextHasMath = hasMath,
+                        )
+
+                        val figFile = if (effectiveMode == EffectiveTurnMode.OFF_PAPER_ABSTAIN) {
+                            null
                         } else {
-                            streamReplyToMessage(checkNotNull(conversation), prompt, assistantId)
+                            retrieved.figureAssetPath?.let { rel ->
+                                hybridOutputDir?.let { dir -> File(dir, rel) }
+                            }?.takeIf { it.isFile }
+                        }
+
+                        val targetKey = "${activeHybrid.tree.docId}:${retrieved.contextKey}"
+                        val existingConv = conversation
+                        val canReuseKvCache = existingConv != null &&
+                            existingConv.isAlive &&
+                            activeConversationKey == targetKey &&
+                            figFile == null &&
+                            activeConversationTurns < 5 &&
+                            activeConversationChars < 10_500
+
+                        val modeBadge = when (effectiveMode) {
+                            EffectiveTurnMode.WORKED_EXAMPLE -> "Worked Example"
+                            EffectiveTurnMode.INTUITION_ANALOGY -> "Intuitive Analogy"
+                            EffectiveTurnMode.COMPARE -> "Comparison"
+                            EffectiveTurnMode.OFF_PAPER_ABSTAIN -> "Off-Paper Check"
+                            EffectiveTurnMode.STRICT_FACT -> null
+                        }
+
+                        updateAssistantMessage(assistantId) {
+                            it.copy(
+                                citation = if (effectiveMode == EffectiveTurnMode.OFF_PAPER_ABSTAIN) {
+                                    "Not in ${activeHybrid.tree.title}"
+                                } else {
+                                    retrieved.citationLabel
+                                },
+                                figureFilePath = figFile?.absolutePath,
+                                modeLabel = modeBadge,
+                                warmKvCacheHit = canReuseKvCache,
+                            )
+                        }
+
+                        val tTurnStart = SystemClock.elapsedRealtime()
+                        var firstTokenMs: Long? = null
+                        val onFirstToken = {
+                            if (firstTokenMs == null) {
+                                firstTokenMs = SystemClock.elapsedRealtime() - tTurnStart
+                            }
+                        }
+
+                        val finalReply = if (canReuseKvCache) {
+                            val extraDefs = activeHybrid.knowledgeIndex.formatDefinitionsBlock(
+                                defs = activeHybrid.knowledgeIndex.lookupRelevantDefinitions(
+                                    query = question,
+                                    evidenceSnippet = "",
+                                    maxItems = 3,
+                                ),
+                                maxChars = 240,
+                            )
+                            val warmPrompt = ScientificPromptBuilder.buildWarmFollowUpPrompt(
+                                question = question,
+                                mode = effectiveMode,
+                                extraDefinitions = extraDefs,
+                            )
+                            val reply = streamReplyToMessage(existingConv, warmPrompt, assistantId, onFirstToken)
+                            activeConversationTurns += 1
+                            activeConversationChars += warmPrompt.length + reply.length
+                            reply
+                        } else {
+                            val sampler = when (effectiveMode) {
+                                EffectiveTurnMode.STRICT_FACT,
+                                EffectiveTurnMode.COMPARE,
+                                EffectiveTurnMode.OFF_PAPER_ABSTAIN ->
+                                    SamplerConfig(topK = 24, temperature = 0.15, topP = 0.90)
+                                EffectiveTurnMode.WORKED_EXAMPLE,
+                                EffectiveTurnMode.INTUITION_ANALOGY ->
+                                    SamplerConfig(topK = 40, temperature = 0.35, topP = 0.92)
+                            }
+                            newConversation(ScientificPromptBuilder.UNIFIED_SYSTEM_INSTRUCTION, sampler)
+                            val firstPrompt = ScientificPromptBuilder.buildFirstTurnPrompt(
+                                evidenceText = retrieved.expandedContextText,
+                                question = question,
+                                mode = effectiveMode,
+                            )
+                            if (figFile != null) {
+                                val contents = Contents.of(
+                                    Content.ImageBytes(figFile.readBytes()),
+                                    Content.Text(firstPrompt),
+                                )
+                                activeConversationKey = null
+                                streamReplyToMessage(checkNotNull(conversation), contents, assistantId, onFirstToken)
+                            } else {
+                                activeConversationKey = targetKey
+                                val reply = streamReplyToMessage(checkNotNull(conversation), firstPrompt, assistantId, onFirstToken)
+                                activeConversationTurns = 1
+                                activeConversationChars = firstPrompt.length + reply.length
+                                reply
+                            }
+                        }
+
+                        val parsed = TutorResponseParser.parse(finalReply)
+                        val ungrounded = if (effectiveMode == EffectiveTurnMode.OFF_PAPER_ABSTAIN) {
+                            emptyList()
+                        } else {
+                            NumericGroundingVerifier.findUngroundedPaperNumbers(
+                                paperZone = parsed.paperZone,
+                                evidenceText = retrieved.expandedContextText,
+                            )
+                        }
+
+                        updateAssistantMessage(assistantId) {
+                            it.copy(
+                                ttftMs = firstTokenMs,
+                                ungroundedNumbers = ungrounded,
+                            )
+                        }
+
+                        if (effectiveMode != EffectiveTurnMode.OFF_PAPER_ABSTAIN) {
+                            lastRetrievedContext = retrieved
+                            val chips = FollowUpChipSuggester.suggest(effectiveMode, retrieved.expandedContextText)
+                            _state.update { it.copy(followUpChips = chips) }
                         }
                     } else if (indexedSections.isNotEmpty()) {
                         val section = retrieveSection(question)
@@ -736,6 +911,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         ),
                     )
                     streamReplyToMessage(checkNotNull(conversation), contents, assistantId)
+                    // Seed follow-up context for the figure's section so "explain that more simply" works right after
+                    hybridIndex?.let { idx ->
+                        val figRel = "assets/${pngFile.name}"
+                        val figChunk = idx.tree.chunks.firstOrNull { it.assetPath == figRel }
+                        if (figChunk != null) {
+                            lastRetrievedContext = idx.retrieve(figure.caption, queryEmbedding = null, topK = 3)
+                            _state.update {
+                                it.copy(
+                                    followUpChips = FollowUpChipSuggester.suggest(
+                                        EffectiveTurnMode.STRICT_FACT,
+                                        lastRetrievedContext?.expandedContextText.orEmpty(),
+                                    )
+                                )
+                            }
+                        }
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -820,11 +1011,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         ).embedding
     }
 
-    private fun retrieveHybrid(index: HybridDocumentIndex, question: String): RetrievedContext {
-        val queryVec = embeddingEngine?.let { engine ->
-            embed(engine, SEARCH_QUERY_PREFIX + question)
+    private fun retrieveHybrid(
+        index: HybridDocumentIndex,
+        rawQuestion: String,
+        cleanedSearchQuery: String = rawQuestion,
+    ): RetrievedContext {
+        val activeEmbedder = embeddingEngine ?: run {
+            if (index.hasDenseEmbeddings) {
+                embedderFile()
+                    ?.takeIf { it.isFile && it.length() >= ModelDownloader.EMBEDDER_MIN_BYTES }
+                    ?.let { runCatching { ensureEmbeddingEngine(it) }.getOrNull() }
+            } else {
+                null
+            }
         }
-        return index.retrieve(query = question, queryEmbedding = queryVec, topK = 4)
+        val queryVec = activeEmbedder?.let { eng ->
+            embed(eng, SEARCH_QUERY_PREFIX + cleanedSearchQuery)
+        }
+        return index.retrieve(query = rawQuestion, queryEmbedding = queryVec, topK = 4)
     }
 
     private fun retrieveSection(question: String): IndexedSection {
@@ -850,9 +1054,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         conversation: Conversation,
         prompt: String,
         assistantId: Long,
+        onFirstToken: (() -> Unit)? = null,
     ): String {
         val full = StringBuilder()
         conversation.sendMessageAsync(prompt).collect { message ->
+            onFirstToken?.invoke()
             val chunk = message.toString()
             full.append(chunk)
             _state.update { st ->
@@ -871,9 +1077,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         conversation: Conversation,
         contents: Contents,
         assistantId: Long,
+        onFirstToken: (() -> Unit)? = null,
     ): String {
         val full = StringBuilder()
         conversation.sendMessageAsync(contents).collect { message ->
+            onFirstToken?.invoke()
             val chunk = message.toString()
             full.append(chunk)
             _state.update { st ->
@@ -888,7 +1096,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         return full.toString()
     }
 
-    private fun newConversation(instruction: String?) {
+    private fun newConversation(
+        instruction: String?,
+        samplerConfig: SamplerConfig? = null,
+    ) {
+        activeConversationKey = null
+        activeConversationTurns = 0
+        activeConversationChars = 0
         val previous = conversation
         conversation = null
         previous?.close()
@@ -897,6 +1111,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val config = ConversationConfig(
             // Contents.of is the 0.19.0 call; the Contents constructor is private.
             systemInstruction = instruction?.let { Contents.of(listOf(Content.Text(it))) },
+            samplerConfig = samplerConfig,
             thinkingConfig = ThinkingConfig(enableThinking = false),
         )
         conversation = activeEngine.createConversation(config)
@@ -990,6 +1205,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             conversation?.cancelProcess()
             delay(100)
         }
+        activeConversationKey = null
+        lastRetrievedContext = null
         conversation?.let {
             it.close()
             conversation = null

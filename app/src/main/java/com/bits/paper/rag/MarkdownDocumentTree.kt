@@ -93,6 +93,10 @@ class MarkdownDocumentChunker(
     private val figureImgRegex = Regex("""^!\[(.*)]\(([^)]+)\)\s*$""")
     private val boldTableCaptionRegex = Regex("""^\*\*(?:Table|TABLE)\s+.+\*\*$""")
     private val droppedSectionTitles = setOf("references", "bibliography")
+    private val appendixHeadingRegex = Regex(
+        """^(?:appendix|appendices|supplement(?:al|ary)?\b|[A-Z](?:\.\d+)*\.?\s+[A-Z]).*""",
+        RegexOption.IGNORE_CASE,
+    )
 
     private sealed class RawBlock {
         abstract val pageStart: Int
@@ -176,6 +180,15 @@ class MarkdownDocumentChunker(
                 }
                 while (headingStack.isNotEmpty() && headingStack.last().first >= level) {
                     headingStack.removeLast()
+                }
+                // If an Appendix/Supplementary heading follows `## References` at a deeper level
+                // (e.g. `### A.1 ...`), pop `References` so the appendix is not dropped.
+                if (appendixHeadingRegex.matches(title)) {
+                    while (headingStack.isNotEmpty() &&
+                        headingStack.last().second.title.trim().lowercase() in droppedSectionTitles
+                    ) {
+                        headingStack.removeLast()
+                    }
                 }
                 val parentSec = headingStack.lastOrNull()?.second
                 val path = (parentSec?.headingPath ?: emptyList()) + title
@@ -280,7 +293,21 @@ class MarkdownDocumentChunker(
 
         for (sec in sections) {
             if (sec.blocks.isEmpty()) continue
-            if (!includeReferences && isDroppedSection(sec)) continue
+            val droppedRefSection = !includeReferences && isDroppedSection(sec)
+            val activeBlocks = if (droppedRefSection) {
+                // Drop bibliography prose citations, but keep post-References appendix tables & figures
+                // (e.g. NAACL/CVPR preprints where full-page figures/tables follow References).
+                sec.blocks.filter { it is RawBlock.Table || it is RawBlock.Figure }
+            } else {
+                sec.blocks
+            }
+            if (activeBlocks.isEmpty()) continue
+            val effectiveTitle = if (droppedRefSection) "Supplementary Figures & Tables" else sec.title
+            val effectivePath = if (droppedRefSection) {
+                sec.headingPath.filterNot { it.trim().lowercase() in droppedSectionTitles } + effectiveTitle
+            } else {
+                sec.headingPath
+            }
 
             val sectionChildIds = mutableListOf<String>()
             val sectionTableIds = mutableListOf<String>()
@@ -298,12 +325,12 @@ class MarkdownDocumentChunker(
                 val pieces = splitProseWithOverlap(combined, targetChildChars, overlapChars)
                 for (piece in pieces) {
                     val cid = "chk_${finalChunks.size}"
-                    val contextual = buildBreadcrumbPrefix(resolvedTitle, sec.headingPath, pStart, pEnd) + piece
+                    val contextual = buildBreadcrumbPrefix(resolvedTitle, effectivePath, pStart, pEnd) + piece
                     finalChunks += DocumentChunk(
                         id = cid,
                         parentSectionId = sec.id,
                         kind = ChunkKind.PROSE,
-                        headingPath = sec.headingPath,
+                        headingPath = effectivePath,
                         pageStart = pStart,
                         pageEnd = pEnd,
                         prevChunkId = null,
@@ -316,7 +343,7 @@ class MarkdownDocumentChunker(
                 proseBuffer.clear()
             }
 
-            for (block in sec.blocks) {
+            for (block in activeBlocks) {
                 when (block) {
                     is RawBlock.Prose -> proseBuffer += block
                     is RawBlock.Table -> {
@@ -324,7 +351,7 @@ class MarkdownDocumentChunker(
                         val cid = "chk_${finalChunks.size}"
                         val contextual = buildBreadcrumbPrefix(
                             resolvedTitle,
-                            sec.headingPath,
+                            effectivePath,
                             block.pageStart,
                             block.pageEnd,
                             extraTag = "Table",
@@ -333,7 +360,7 @@ class MarkdownDocumentChunker(
                             id = cid,
                             parentSectionId = sec.id,
                             kind = ChunkKind.TABLE,
-                            headingPath = sec.headingPath,
+                            headingPath = effectivePath,
                             pageStart = block.pageStart,
                             pageEnd = block.pageEnd,
                             prevChunkId = null,
@@ -349,7 +376,7 @@ class MarkdownDocumentChunker(
                         val cid = "chk_${finalChunks.size}"
                         val contextual = buildBreadcrumbPrefix(
                             resolvedTitle,
-                            sec.headingPath,
+                            effectivePath,
                             block.pageStart,
                             block.pageEnd,
                             extraTag = "Figure",
@@ -358,7 +385,7 @@ class MarkdownDocumentChunker(
                             id = cid,
                             parentSectionId = sec.id,
                             kind = ChunkKind.FIGURE,
-                            headingPath = sec.headingPath,
+                            headingPath = effectivePath,
                             pageStart = block.pageStart,
                             pageEnd = block.pageEnd,
                             prevChunkId = null,
@@ -374,14 +401,16 @@ class MarkdownDocumentChunker(
             }
             flushProseBuffer()
 
-            val fullBody = sec.blocks.joinToString("\n\n") { it.text }.take(maxParentChars)
+            val fullBody = activeBlocks.joinToString("\n\n") { it.text }.take(maxParentChars)
+            val blockPageStart = activeBlocks.minOf { it.pageStart }
+            val blockPageEnd = activeBlocks.maxOf { it.pageEnd }
             finalSections += DocumentSection(
                 id = sec.id,
-                title = sec.title,
+                title = effectiveTitle,
                 level = sec.level,
-                headingPath = sec.headingPath,
-                pageStart = sec.pageStart,
-                pageEnd = sec.pageEnd,
+                headingPath = effectivePath,
+                pageStart = if (droppedRefSection) blockPageStart else sec.pageStart,
+                pageEnd = if (droppedRefSection) blockPageEnd else sec.pageEnd,
                 parentSectionId = sec.parentSectionId,
                 body = fullBody,
                 childChunkIds = sectionChildIds,

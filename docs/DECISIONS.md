@@ -8,8 +8,7 @@ This file records every major architectural decision made for the on-device scie
 
 - **Date:** 2026-12-09
 - **Status:** Accepted, Implemented, and Verified on Pixel 10 (`frankel`, Android 17)
-- **Supporting Report:** [Flagship Android PDF to Markdown.md](Flagship%20Android%20PDF%20to%20Markdown.md)
-- **Archived Alternative:** [On device PDF tables and figures.md](../archive/reports/On%20device%20PDF%20tables%20and%20figures.md)
+- **Supporting Report:** [PDF_TO_MARKDOWN_ARCHITECTURE.md](PDF_TO_MARKDOWN_ARCHITECTURE.md)
 
 ### Problem
 Convert full scientific PDFs on flagship Android phones into complete Markdown (`.md`) while preserving:
@@ -54,7 +53,7 @@ Live Pixel 10 testing on an Elsevier Procedia paper (`doc_1796795957307`) reveal
 
 - **Date:** 2026-12-09
 - **Status:** Accepted, Implemented, and Verified on Pixel 10 (`frankel`, Android 17)
-- **Supporting Report:** [On-Device Chunking and Hybrid Retrieval.md](On-Device%20Chunking%20and%20Hybrid%20Retrieval.md)
+- **Supporting Report:** [CHUNKING_AND_RETRIEVAL.md](CHUNKING_AND_RETRIEVAL.md)
 
 ### Problem
 Chunk converted Markdown documents and index them for on-device RAG while retaining the exact structural integrity of the PDF (sections, subsections, atomic tables, figure links, page numbers) across Pixel 10, flagship Android devices, and optionally iOS.
@@ -133,5 +132,49 @@ Build 03 iterated over every single AST subsection (27 sections in `arXiv:1706.0
    - Prompt instructions explicitly forbid `"Not stated."` / `"Not mentioned."` and omit absent slots cleanly instead of printing synthetic placeholder headings.
 3. **Zero-Migration Persistence (`PaperSummaryCodec`):**
    - Stores both tiers (`<!-- EXEC_SUMMARY -->` + `<!-- SECTION_NOTE pages=... title=... -->`) inside `SqliteHybridStore`'s existing `documents.summary TEXT` column (`DB_VERSION = 2`) with automatic plain-text fallback for any pre-Build-04 saved summaries.
+
+---
+
+## ADR-005: Scientific Paper Conversational Tutor, Stateful GPU KV-Cache Reuse & Compile-Once Paper Knowledge Index (Build 05)
+
+- **Date:** 2026-12-13
+- **Status:** Accepted, Implemented, and Verified on Pixel 10 (`frankel`, Android 17)
+- **Supporting Report:** [CONVERSATIONAL_TUTOR_ARCHITECTURE.md](CONVERSATIONAL_TUTOR_ARCHITECTURE.md)
+
+### Problem
+Live chat testing and Step 4's 6-paper error analysis exposed five coupled limitations in the single-turn extractive RAG chat flow:
+1. **100% False Refusal on Pedagogical Requests (*"explain with a simpler example"*):** `GROUNDED_QA_INSTRUCTION` enforced strict literal extraction (*"Answer ONLY from the provided paper context. If not in the context, state clearly that the paper context does not contain the answer"*). Because research papers state dense equations/procedures without elementary toy examples, Gemma 4 E2B interpreted *"simpler example"* as a missing literal entity and refused.
+2. **Stateless Anaphora & Meta-Query Noise:** Asking *"Can you explain that with a simpler example?"* passed raw pronouns and meta-words (`"simpler"`, `"example"`) directly to BM25 + `EmbeddingGemma 2`, drifting away from the prior turn's section toward unrelated figure captions containing the word *"example"*.
+3. **Discarded GPU KV-Cache (`newConversation()` per Turn):** Recreating a fresh `Conversation` on every message forced `LiteRT-LM` to re-prefill ~1,400–1,800 evidence tokens (~2.1–2.9 s TTFT on Pixel 10 GPU) even on immediate follow-ups about the exact same section.
+4. **Cross-Section Symbol Blindness & Budget Crowding:** Symbols defined once in early sections (`d_model = 512` in §3.1, `β2 = 0.999` in §1) were absent when retrieving later subsections (§3.4), and dumping full `primarySection.body` (`6,500` chars) starved secondary `topHits[1..3]` and cross-referenced tables (`Table N`, `Figure M`), while `MarkdownDocumentChunker` dropped post-`References` appendix figures/tables (`1810.04805` p. 13).
+5. **Tight-Kerning Double-Letter Loss (`at ention`, `clas ification`):** `PdfToMarkdownConverter.deduplicateOverlappingChars` used a horizontal tolerance (`0.35–0.45 * fontSize` ≈ `3.5–4.5 pt`) wider than narrow glyphs (`'t'`, `'r'`, `'l'`, `'s'` ≈ `2.7 pt`), deleting the second letter of legitimate double-letter pairs.
+
+### Options Considered & Rejected
+1. **Rejected — Relaxing Grounding Globally ("Use General Knowledge When Helpful"):**
+   - *Why rejected:* On a 2B parameter model (`Gemma 4 E2B`), removing epistemic boundaries causes silent fabrication of benchmark numbers and false explanations of topics absent from the paper.
+2. **Rejected — Extra LLM Query-Rewriter Pass for Follow-Up Turns:**
+   - *Why rejected:* Adds an extra prefill + decode pass (~3–5 s latency on mobile GPU) before retrieval even begins, when deterministic anaphora carryover + pedagogical wrapper stripping resolves follow-ups in `<0.5 ms`.
+3. **Rejected — Listing All 5 Numbered `[Response Mode]` Templates Inside the System Prompt (Discovered Live on Pixel 10):**
+   - *Empirical discovery:* During our first Pixel 10 GPU run of `Pixel10TutorAndKvCacheEvalTest`, placing all 5 numbered `[Response Mode: ...]` templates in `UNIFIED_SYSTEM_INSTRUCTION` caused the 2B model to echo `[Response Mode: ...]` headers and sequentially generate all 4 modes on Turn 1 (`60–78 s` instead of `10 s`). Keeping `UNIFIED_SYSTEM_INSTRUCTION` as a compact 3-sentence invariant contract and appending **only the active turn's `Turn Instruction`** inside the user prompt eliminated mode-echoing completely and cut Turn 1 generation time by **`3×–6.5×`** (`8.9–14.0 s`).
+
+### Decisions
+1. **Compile-Once `PaperKnowledgeIndex` (`<10 ms`, `0` LLM calls):**
+   - Extracts paper-wide acronym definitions, symbol/hyperparameter bindings (`dmodel = 512`, `β2 = 0.999`), and `where`-clause notation definitions with Greek/subscript canonicalization (`d_model` ↔ `dmodel`, `beta2` ↔ `β2`), plus an O(1) cross-reference map for `Table N`, `Figure M`, and `Section X.Y` and a pipe-row HTML table compactor (`compactTableHtmlForLlm`).
+2. **Hit-Centered Evidence Pack (`maxContextChars = 5,200`) + Post-References Appendix Recovery + Tight-Kerning Fix:**
+   - `HybridRetriever` strips pedagogical wrapper noise before search, pins explicitly cross-referenced tables/figures (`+0.025f` RRF boost), centers a `58%` primary window around the winning child chunk, reserves `36%+` budget for distinct secondary chunks/tables, and prepends `[Paper Notation & Definitions]`.
+   - `MarkdownDocumentChunker` recovers post-`References` appendix sections and atomic `Table`/`Figure` blocks while still dropping `[1]` bibliography prose.
+   - `PdfToMarkdownConverter.deduplicateOverlappingChars` restricts x-origin duplicate tolerance to `min(1.5f, 0.35f * minGlyphWidth)`, preserving `"attention"`, `"better"`, and `"error"` while deduplicating `0.35 pt` publisher fake-bold overlays.
+3. **Epistemically Split Two-Zone Conversational Tutor + `ConceptExistenceGate` + `<1 ms` Numeric Verifier:**
+   - `ScientificQueryAnalyzer` routes turns across `STRICT_FACT`, `WORKED_EXAMPLE`, `INTUITION_ANALOGY`, `COMPARE`, and `OFF_PAPER_ABSTAIN` (requiring at least half of non-generic topic tokens to exist in the paper/headings/glossary via `ConceptExistenceGate` before permitting pedagogical examples).
+   - Tutor modes enforce a strict two-zone output (`From the Paper` vs. `Illustrative Example (Not from Paper)`), rendered in `ChatScreen` as grounded body text above a visually distinct tinted Material 3 sub-card (`Illustrative Example · Not from Paper`), paired with `NumericGroundingVerifier` checking digits inside `From the Paper`, mode `FilterChip`s (`Auto`, `Strict Facts`, `Explain + Example`), and 1-tap `SuggestionChip` follow-ups (`Simpler example`, `Toy math walkthrough`, `Intuitive analogy`, `Define symbols`, `Compare rows`).
+4. **Section-Pinned Stateful `Conversation` GPU KV-Cache Reuse:**
+   - `ChatViewModel` tracks `activeConversationKey = "$docId:${primarySection.id}"` (bounded to `< 5` turns and `< 10,500` chars). Same-section follow-ups reuse the live `LiteRT-LM` `Conversation` with a ~60-token `buildWarmFollowUpPrompt`, skipping full context re-prefill.
+
+### Measured Evidence (6-Paper Corpus + Live Pixel 10 GPU)
+- **30-Query 6-Paper Evidence-Pack Recall (`EmbeddingGemma 2` 256d + BM25):** Jumped from **`23 / 30` (`0.767`)** at `6,500` chars (Step 4) to **`29 / 30` (`0.967`, `+20.0 pts`)** at `4,616` mean prompt chars (`-29%` prompt size), achieving **`10 / 10` (`1.000`) on tables** (`+50.0 pts` over Step 4's `0.500`), **`6 / 6` (`1.000`) on figures**, and **`13 / 14` (`0.929`) on prose**.
+- **6 Two-Turn Scientific Tutor Dialogues on Pixel 10 GPU (`Pixel10TutorAndKvCacheEvalTest`):** **`6 / 6` (`100%`) passed** with **`0%` False Refusal Rate** across math-heavy (*Transformer*, *Adam*, *LoRA*), conceptual (*ResNet*), and prose-procedural (*BERT MLM*, *Med-PaLM 2 Ensemble Refinement*) papers, and **`0` ungrounded numbers** inside `From the Paper` across all 6 dialogues.
+- **Warm GPU KV-Cache Latency Speedup on Pixel 10:** Mean Time-to-First-Token dropped from **`2,055 ms` (cold prefill) → `632 ms` (warm KV-cache)** — a **`3.25×` speedup** (and **`2,557 ms → 375 ms`, `6.82×`** when Turn 1 prefilled longer multi-paragraph histories).
+- **Off-Paper & Unanswerable Guardrails:** **`3 / 3` (`100%`)** traps (*quantum teleportation*, *CRISPR-Cas9*, *BookCorpus batch size*) abstained cleanly in `5.8–8.8 s` with zero hallucinated examples.
+
 
 

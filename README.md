@@ -13,7 +13,11 @@ An offline-first Android application (BITS Pilani project) that converts scienti
 - **Structure-Aware Parent-Child Markdown Chunking & Hybrid RAG (On-Device)**
   - Parses `document.md` directly into a lossless hierarchical tree (`Document > Section > Subsection > Atomic Blocks`) keeping every `<table>` and `![Figure](assets/...)` 100% atomic (never split mid-block) and prepending zero-cost `[Paper | Section | Page]` breadcrumbs.
   - Embeds child chunks (~250–350 tokens) with **EmbeddingGemma 2** (`embeddinggemma-2-text-270m.litertlm`, truncated via **Matryoshka 768 → 256 dims** = **51 KB** total for a 15-page paper) and fuses **Okapi BM25 + 256-dim Dense Cosine via Reciprocal Rank Fusion (`RRF, k=60`)**.
-  - Expands winning child chunks in O(1) to their **Parent Section** + linked tables/figures, persists the index locally in standard SQLite (`documents`, `parent_sections`, `child_chunks` + 256-dim BLOBs — portable across Android API 24–37+ and iOS), and automatically attaches cropped figure PNGs into **Gemma 4 E2B** multimodal Q&A when a figure is retrieved.
+  - Expands winning child chunks via a **Hit-Centered Evidence Pack (`maxContextChars = 5,200`, `58%` primary / `36%+` secondary budget)** with deterministic **`Table N` / `Figure M` / `Section X.Y` Cross-Reference Pinning**, **Post-References Appendix Recovery**, and a compile-once **Paper Knowledge Index** (symbol/acronym glossary + pipe-compacted tables), achieving **`29 / 30` (`96.7%`) 6-paper context recall** (`10/10` tables, `6/6` figures).
+- **Scientific Paper Conversational Tutor & Section-Pinned GPU KV-Cache Reuse (Build 05)**
+  - **Epistemically Split Two-Zone Explanations:** Routes queries across `STRICT_FACT`, `WORKED_EXAMPLE`, `INTUITION_ANALOGY`, `COMPARE`, and `OFF_PAPER_ABSTAIN` (`ConceptExistenceGate`), rendering grounded claims under **`From the Paper`** and worked toy examples inside a tinted **`Illustrative Example · Not from Paper`** card verified by `<1 ms` `NumericGroundingVerifier` (`6/6` two-turn tutor dialogues passed on Pixel 10 GPU with `0%` false refusals and `0` ungrounded paper numbers).
+  - **Stateful GPU KV-Cache Reuse:** Reuses the active `LiteRT-LM` `Conversation` across same-section follow-ups, cutting Time-to-First-Token on Pixel 10 GPU from **`2,055 ms` → `632 ms` (`3.25×` mean speedup; up to `6.82×` / `375 ms` on longer histories)**.
+  - **Interactive Tutor Controls:** Mode selector `FilterChip`s (`Auto`, `Strict Facts`, `Explain + Example`), `Clear` chat, and context-aware 1-tap `SuggestionChip` follow-ups (`Simpler example`, `Toy math walkthrough`, `Intuitive analogy`, `Define symbols`, `Compare rows`).
 - **Unified 4-Tab Offline Reader UI & Persistent Paper Library**
   - **One-Click `Import PDF`:** Converts PDF → Markdown, chunks AST, embeds with `EmbeddingGemma 2`, and persists everything in SQLite (`DB_VERSION = 2`) for `<200 ms` reload across app restarts.
   - **4 Tabs:** **Library** (manage saved papers + summary status), **Chat** (grounded Q&A with `[Section · Page N]` citation badges, selectable text, & inline figure thumbnails), **Summary** (section-by-section & whole-paper synthesis from the clean Markdown AST), and **Document** (monospace Markdown viewer + cropped figure gallery with one-tap *"Explain with Gemma"*).
@@ -23,17 +27,17 @@ An offline-first Android application (BITS Pilani project) that converts scienti
 
 ---
 
-## App Screenshots (Builds 03–04 — Pixel 10)
+## App Screenshots (Builds 03–05 — Pixel 10)
 
-Live captures from **Google Pixel 10 (`frankel`, Android 17)** running fully offline on `arXiv:1706.03762`. See **[docs/BUILD_PROGRESS.md](docs/BUILD_PROGRESS.md)** for the full build-by-build visual changelog (including the 10× faster Build 04 two-tier summary upgrade) and capture instructions.
+Live captures from **Google Pixel 10 (`frankel`, Android 17)** running fully offline on `arXiv:1706.03762`. See **[docs/BUILD_PROGRESS.md](docs/BUILD_PROGRESS.md)** for the full build-by-build visual changelog (including Build 04 Two-Tier Smart Summary and Build 05 Two-Zone Scientific Tutor + Warm KV-Cache) and capture instructions.
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/build-03-unified-reader/01-library.png" width="160" alt="Offline Library" /><br /><sub><b>1. Library</b></sub></td>
-    <td align="center"><img src="docs/screenshots/build-03-unified-reader/02-document-figures.png" width="160" alt="Document and Figures" /><br /><sub><b>2. Document &amp; Figures</b></sub></td>
-    <td align="center"><img src="docs/screenshots/build-03-unified-reader/03-chat-cited-qa.png" width="160" alt="Cited Hybrid RAG QA" /><br /><sub><b>3. Cited Q&amp;A</b></sub></td>
-    <td align="center"><img src="docs/screenshots/build-03-unified-reader/04-chat-figure-explain.png" width="160" alt="Multimodal Figure Explanation" /><br /><sub><b>4. Figure Vision</b></sub></td>
-    <td align="center"><img src="docs/screenshots/build-04-smart-summary/01-quick-summary.png" width="160" alt="Build 04 Quick Summary" /><br /><sub><b>5. Quick Summary (Build 04)</b></sub></td>
+    <td align="center"><img src="docs/screenshots/build-03-unified-reader/01-library.png" width="150" alt="Offline Library" /><br /><sub><b>1. Library</b></sub></td>
+    <td align="center"><img src="docs/screenshots/build-03-unified-reader/02-document-figures.png" width="150" alt="Document and Figures" /><br /><sub><b>2. Document &amp; Figures</b></sub></td>
+    <td align="center"><img src="docs/screenshots/build-04-smart-summary/01-quick-summary.png" width="150" alt="Build 04 Quick Summary" /><br /><sub><b>3. Quick Summary</b></sub></td>
+    <td align="center"><img src="docs/screenshots/build-05-scientific-tutor/02-two-zone-worked-example-warm-kv.png" width="150" alt="Build 05 Two-Zone Worked Example" /><br /><sub><b>4. Two-Zone Tutor (Warm KV)</b></sub></td>
+    <td align="center"><img src="docs/screenshots/build-05-scientific-tutor/03-off-paper-guardrail-abstention.png" width="150" alt="Build 05 Off-Paper Guardrail" /><br /><sub><b>5. Off-Paper Guardrail</b></sub></td>
   </tr>
 </table>
 
@@ -92,6 +96,9 @@ Evaluated `1706.03762`, `1512.03385`, `1810.04805`, `2106.09685`, `1412.6980`, a
 - **Table Extraction Ablation (`10` LaTeX truth tables):** `TATR INT8 + PDF snap` improves cell accuracy from `0.177` (`rules`) → `0.300` overall (`0.018` → **`0.929`** on BERT Table 6), `0.991` number recall, **`0` invented numbers**.
 - **7-Arm Retrieval Ablation (`30` queries):** `ast_hybrid_256` lifts context recall from `0.500` (`flat_section_dense768`) → **`0.767`** (`0.929` prose, `0.792` MRR) with zero-loss Matryoshka 768→256d truncation (`64 KB` vs `192 KB`/paper), while `ast_bm25` achieves `0.767` Top-1 / `0.844` MRR.
 - **Gemma 4 E2B Grounded Q&A & Quick Summary:** `13/15` (`86.7%`) answer accuracy conditioned on retrieved context, **`3/3` (`100%`)** unanswerable refusal accuracy, `6.33 s` mean QA latency, and `33.2 s` mean Quick Summary across all 6 papers (`0` `"Not stated."` lines).
+- **Build 05 Evidence-Pack Hardening, Conversational Tutor & Warm GPU KV-Cache (`Pixel10TutorAndKvCacheEvalTest`):**
+  - **6-Paper 30-Query Context Recall:** Lifted from `0.767` (`23/30`) → **`0.967` (`29/30`, `+20.0 pts`)** (`table: 0.500 → 1.000 [10/10]`, `figure: 0.833 → 1.000 [6/6]`, `prose: 0.929 [13/14]`) while shrinking mean prompt size by `29%` (`4,616` chars).
+  - **Multi-Turn Scientific Tutor (`12` GPU turns across 6 papers):** **`6/6` (`100%`)** two-zone worked-example / analogy follow-ups passed (`0%` false refusal rate, **`0` ungrounded paper numbers**), **`3/3` (`100%`)** off-paper traps abstained cleanly, and **Warm GPU KV-Cache reuse cut Time-to-First-Token from `2,055 ms → 632 ms` (`3.25×` mean speedup; up to `6.82×` / `375 ms`)**.
 
 ### 4. Table Extraction Accuracy (`1706.03762`, 4 tables vs. LaTeX Ground Truth)
 
@@ -129,11 +136,12 @@ The PDF → Markdown stack runs on **4-thread ARM64 XNNPACK CPU** (`onnxruntime-
     ├── BENCHMARKS.md                    # Step 4 multi-paper empirical benchmarks & ablation tables
     ├── BUILD_PROGRESS.md                # Chronological build progress journal & visual verification
     ├── screenshots/                     # Per-build Android UI captures (e.g., build-03-unified-reader/)
-    ├── DECISIONS.md                     # Architecture Decision Log (ADR-001, ADR-002, ADR-003)
-    ├── ROADMAP.md                       # Completed milestones & multi-paper evaluation roadmap
-    ├── PDF_TO_MARKDOWN_ARCHITECTURE.md  # Step 1 flagship PDF->Markdown architecture report
-    ├── CHUNKING_AND_RETRIEVAL.md        # Step 2 chunking & hybrid retrieval design (Android + optional iOS)
-    └── HEADINGS.md                      # Section heading detection rules
+    ├── DECISIONS.md                         # Architecture Decision Log (ADR-001 through ADR-005)
+    ├── ROADMAP.md                           # Completed milestones & evaluation roadmap
+    ├── PDF_TO_MARKDOWN_ARCHITECTURE.md      # Step 1 flagship PDF->Markdown architecture report
+    ├── CHUNKING_AND_RETRIEVAL.md            # Step 2 chunking & hybrid retrieval design (Android + optional iOS)
+    ├── CONVERSATIONAL_TUTOR_ARCHITECTURE.md # Build 05 two-zone scientific tutor, warm KV-cache & glossary design
+    └── HEADINGS.md                          # Section heading detection rules
 ```
 
 ---
@@ -174,7 +182,8 @@ bench/.venv/bin/python -m unittest bench/tables/test_bench.py
 ## Architecture Documentation & Roadmap
 - **[docs/BENCHMARKS.md](docs/BENCHMARKS.md):** Full Step 4 multi-paper evaluation (6 papers, 114 pages), 7-arm retrieval ablation, table ablation, and Gemma 4 E2B Q&A/summary benchmarks on Pixel 10.
 - **[docs/BUILD_PROGRESS.md](docs/BUILD_PROGRESS.md):** Chronological build changelog with live Pixel 10 screenshots and UI proof per build stage.
-- **[docs/DECISIONS.md](docs/DECISIONS.md):** Complete Architecture Decision Log (ADR-001 through ADR-004) documenting every technology choice, rejected alternative, and measured benchmark.
-- **[docs/ROADMAP.md](docs/ROADMAP.md):** Completed milestones and upcoming multi-paper ablation & evaluation plan.
+- **[docs/DECISIONS.md](docs/DECISIONS.md):** Complete Architecture Decision Log (ADR-001 through ADR-005) documenting every technology choice, rejected alternative, and measured benchmark.
+- **[docs/ROADMAP.md](docs/ROADMAP.md):** Completed milestones and optional extension plan.
 - **[docs/PDF_TO_MARKDOWN_ARCHITECTURE.md](docs/PDF_TO_MARKDOWN_ARCHITECTURE.md):** Deep-dive on the flagship PDF → Markdown architecture (Step 1 — implemented & verified on Pixel 10).
 - **[docs/CHUNKING_AND_RETRIEVAL.md](docs/CHUNKING_AND_RETRIEVAL.md):** Step 2 — Structure-Aware Parent-Child Markdown Chunking + Breadcrumb Context + Matryoshka 256-dim EmbeddingGemma 2 + Hybrid BM25/Dense RRF retrieval (implemented & verified on Pixel 10; pure-Kotlin core ready for Android flagships + optional iOS).
+- **[docs/CONVERSATIONAL_TUTOR_ARCHITECTURE.md](docs/CONVERSATIONAL_TUTOR_ARCHITECTURE.md):** Build 05 — Epistemically Split Two-Zone Scientific Paper Tutor, Section-Pinned GPU KV-Cache Reuse, Compile-Once Paper Knowledge Index & Hit-Centered Evidence Pack.
